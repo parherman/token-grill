@@ -109,7 +109,7 @@ export interface HistoryMetrics {
     monthCost: number | null;
 }
 
-interface LimitResetCredit {
+export interface LimitResetCredit {
     title: string | null;
     expiresAt: number | null;
 }

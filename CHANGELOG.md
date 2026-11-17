@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Show local reset dates and times in the popup and align reset-credit expiry
+  with quota reset text.
+
 ## 0.5.1
 
 - Sign In Again in a Terminal: the service opens the login in your terminal

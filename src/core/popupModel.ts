@@ -3,8 +3,8 @@ import {formatText, type Translator} from './i18n.js';
 import {displayPath} from './paths.js';
 import {hasLoginCommand, loginCommand, providerMetadata} from './providerMetadata.js';
 import {serviceMessage} from './serviceMessages.js';
-import {durationUntil, formatDuration, resetText} from './timeMath.js';
-import type {HistoryMetrics, ProviderInstance, ProviderKind, ProviderRuntimeState, ProviderSnapshot, SignInView, UsageWindow} from './types.js';
+import {durationUntil, formatDuration} from './timeMath.js';
+import type {HistoryMetrics, LimitResetCredit, ProviderInstance, ProviderKind, ProviderRuntimeState, ProviderSnapshot, SignInView, UsageWindow} from './types.js';
 
 interface ChooserAccount {
     id: string;
@@ -71,21 +71,37 @@ function quotaValueLabel(tr: Translator, window: Partial<UsageWindow>): string {
     return formatText(_('%s of %s credits'), used, formatQuotaNumber(window.limit));
 }
 
-export function windowCaption(tr: Translator, window: Partial<UsageWindow> | null, now = Date.now()): string {
+export function windowCaption(tr: Translator, window: Partial<UsageWindow> | null, dateTime: (timestamp: number) => string, now = Date.now()): string {
     const {_} = tr;
     if (!window)
         return _('No data yet');
     const quota = quotaValueLabel(tr, window);
     const parts = durationUntil(window.resetAt ?? null, now);
-    const resetsNow = parts !== null && (parts.expired || parts.totalMinutes < 1);
-    if (quota) {
-        if (!parts)
-            return formatText(_('%s - reset time unknown'), quota);
-        if (resetsNow)
-            return formatText(_('%s - resets now'), quota);
-        return formatText(_('%s - resets in %s'), quota, formatDuration(tr, parts, true));
+    let reset: string;
+    if (!parts) {
+        reset = _('Reset time unknown');
+    } else {
+        const date = dateTime(parts.timestamp);
+        if (parts.expired)
+            reset = formatText(_('Reset time passed (%s)'), date);
+        else if (parts.totalMinutes < 1)
+            reset = formatText(_('Resets now (%s)'), date);
+        else
+            reset = formatText(_('Resets in %s (%s)'), formatDuration(tr, parts, true), date);
     }
-    return resetText(tr, window.resetAt ?? null, now);
+    return quota ? `${quota} - ${reset}` : reset;
+}
+
+export function creditExpiryText(tr: Translator, credit: LimitResetCredit, dateTime: (timestamp: number) => string, now = Date.now()): string {
+    const {_} = tr;
+    const title = credit.title || _('Usage-limit reset');
+    const parts = durationUntil(credit.expiresAt, now);
+    if (!parts)
+        return formatText(_('%s - Expiry unavailable'), title);
+    const date = dateTime(parts.timestamp);
+    if (parts.expired)
+        return formatText(_('%s - Expired (%s)'), title, date);
+    return formatText(_('%s - Expires in %s (%s)'), title, formatDuration(tr, parts, true), date);
 }
 
 function updatedText(tr: Translator, clockText: string, fetchedAt: number, now: number): string {
