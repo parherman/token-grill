@@ -4,6 +4,9 @@
 
 - Show local reset dates and times in the popup and align reset-credit expiry
   with quota reset text.
+- Refresh quota readings shortly after each reset and show what to do when a
+  new reading is unavailable.
+- Show when the next message starts a new five-hour Claude window.
 
 ## 0.5.1
 

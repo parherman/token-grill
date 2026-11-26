@@ -1,6 +1,6 @@
 """Payload types shared with the extension; keys match src/core/types.ts."""
 
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 ProviderKind = Literal["codex", "claude", "kiro", "antigravity", "copilot", "opencode-go", "deepseek", "kimi", "cursor"]
 AccentColor = Literal["blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate"]
@@ -102,6 +102,7 @@ class UsageWindow(TypedDict):
     limit: float | None
     percent: float | None
     resetAt: int | None
+    startsWithNextMessage: NotRequired[Literal[True]]
     # The length of the window when the service reports it; usage pace needs it.
     durationSeconds: int | None
     unit: Literal["credits"] | None

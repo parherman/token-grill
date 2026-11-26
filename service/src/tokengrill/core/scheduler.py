@@ -3,12 +3,13 @@ import contextlib
 import logging
 import random
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import TypedDict
 
 from tokengrill.core.types import ProviderInstance
 
 WAKE_SECONDS = 15
+RESET_DELAY_MS = 30_000
 
 _log = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ class Scheduler:
         self,
         callback: Callable[[list[SchedulerJob]], Awaitable[None]],
         interval_seconds: int,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.time,
         rng: random.Random | None = None,
     ) -> None:
         self._callback = callback
@@ -42,6 +43,7 @@ class Scheduler:
         self._paused = False
         self._providers: list[ProviderInstance] = []
         self._due: dict[str, float] = {}
+        self._quota_resets: dict[str, list[int]] = {}
         self._manual: set[str] = set()
 
     @property
@@ -60,6 +62,7 @@ class Scheduler:
         self._task = None
         self._wake = None
         self._due.clear()
+        self._quota_resets.clear()
         self._manual.clear()
         self._providers = []
 
@@ -72,10 +75,24 @@ class Scheduler:
         for gone in [key for key in self._due if key not in ids]:
             del self._due[gone]
         self._manual &= ids
+        live_ids = {provider["id"] for provider in providers if provider["enabled"] and provider["liveUsageEnabled"]}
+        for gone in self._quota_resets.keys() - live_ids:
+            self.clear_quota_resets(gone)
         now = self._clock()
         for provider in providers:
             if provider["id"] not in self._due:
                 self._due[provider["id"]] = now + self._rng.random() * self._interval
+
+    def set_quota_resets(self, provider_id: str, reset_times: Iterable[int | None], fetched_at: int) -> None:
+        deadlines = {reset_at + RESET_DELAY_MS for reset_at in reset_times if reset_at is not None}
+        upcoming = sorted(due for due in deadlines if due > fetched_at)
+        if upcoming:
+            self._quota_resets[provider_id] = upcoming
+        else:
+            self.clear_quota_resets(provider_id)
+
+    def clear_quota_resets(self, provider_id: str) -> None:
+        self._quota_resets.pop(provider_id, None)
 
     def set_paused(self, paused: bool) -> None:
         self._paused = paused
@@ -105,12 +122,23 @@ class Scheduler:
             now = self._clock()
             jobs: list[SchedulerJob] = []
             for provider in self._providers:
-                if not provider["enabled"] or self._due.get(provider["id"], float("inf")) > now:
+                if not provider["enabled"]:
                     continue
-                manual = provider["id"] in self._manual
-                self._manual.discard(provider["id"])
+                provider_id = provider["id"]
+                resets = self._quota_resets.get(provider_id)
+                now_ms = now * 1000
+                if resets and resets[0] <= now_ms:
+                    upcoming = [due for due in resets if due > now_ms]
+                    if upcoming:
+                        self._quota_resets[provider_id] = upcoming
+                    else:
+                        self.clear_quota_resets(provider_id)
+                elif self._due.get(provider_id, float("inf")) > now:
+                    continue
+                manual = provider_id in self._manual
+                self._manual.discard(provider_id)
                 jobs.append({"provider": provider, "manual": manual})
-                self._due[provider["id"]] = now + self._interval
+                self._due[provider_id] = now + self._interval
             if not jobs:
                 return
             self._running = True

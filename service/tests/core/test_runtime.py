@@ -227,6 +227,23 @@ async def test_the_snapshot_carries_what_the_extension_shows(rig: Rig) -> None:
     assert rig.runtime.state()["snapshots"][ACCOUNT_ID]["shownLimits"] == ["five-hour"]
 
 
+async def test_a_reading_queues_one_automatic_refresh_after_its_reset(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tokengrill.providers.base._now_ms", rig.clock)
+    rig.clock.now = START + int(2.5 * HOUR) - 20_000
+    await rig.runtime.start()
+    rig.runtime.set_shell_connected(True)
+    await rig.fake.wait_calls(1)
+    await rig.advance(49)
+    assert rig.fake.calls == 1
+    await rig.advance(1)
+    await rig.fake.wait_calls(2)
+    assert rig.fake.manual == [True, False]
+    await rig.advance(15)
+    assert rig.fake.calls == 2
+
+
 async def test_a_top_bar_choice_sends_the_snapshot_again(rig: Rig) -> None:
     await rig.runtime.start()
     await rig.runtime.refresh(ACCOUNT_ID)

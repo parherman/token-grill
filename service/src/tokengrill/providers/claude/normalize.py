@@ -44,10 +44,11 @@ def _make_window(
     percentage_points: float,
     reset: object,
     duration_seconds: int,
+    unscoped: bool = True,
 ) -> UsageWindow:
     """Claude reports utilization in percentage points (0-100), including fractions: 1 means 1% used."""
     reset_at = to_epoch_ms(reset)
-    return {
+    window: UsageWindow = {
         "id": window_id,
         "canonicalWindow": canonical_window,
         "label": label,
@@ -59,6 +60,9 @@ def _make_window(
         "unit": None,
         "pace": None,
     }
+    if canonical_window == "five-hour" and unscoped and percentage_points == 0 and reset is None:
+        window["startsWithNextMessage"] = True
+    return window
 
 
 def _model_of(scope: str) -> str:
@@ -86,7 +90,9 @@ def _limit_windows(limits: object, legacy_keys: set[str], present: set[Canonical
         base = window_label(canonical_window, kind)
         window_id = f"limits:{kind}:{scope}" if scope else f"limits:{kind}"
         label = f"{base} - {scope}" if scope else base
-        window = _make_window(window_id, canonical_window, label, percent, item.get("resets_at"), seconds)
+        window = _make_window(
+            window_id, canonical_window, label, percent, item.get("resets_at", ...), seconds, scope is None
+        )
         entries.append(_Entry(canonical_window, scope, window))
     fills: dict[CanonicalQuotaWindow, _Entry] = {}
     for entry in entries:
@@ -113,6 +119,6 @@ def normalize_claude_usage(payload: object) -> list[UsageWindow]:
         if item is not None and utilization is not None:
             legacy_keys.add(key)
             label = window_label(canonical_window, key.replace("_", " "))
-            windows.append(_make_window(key, canonical_window, label, utilization, item.get("resets_at"), seconds))
+            windows.append(_make_window(key, canonical_window, label, utilization, item.get("resets_at", ...), seconds))
     present = {window["canonicalWindow"] for window in windows}
     return windows + _limit_windows(payload.get("limits"), legacy_keys, present)

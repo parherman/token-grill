@@ -71,7 +71,30 @@ function quotaValueLabel(tr: Translator, window: Partial<UsageWindow>): string {
     return formatText(_('%s of %s credits'), used, formatQuotaNumber(window.limit));
 }
 
-export function windowCaption(tr: Translator, window: Partial<UsageWindow> | null, dateTime: (timestamp: number) => string, now = Date.now()): string {
+function pastResetCaption(
+    tr: Translator,
+    timestamp: number,
+    date: string,
+    snapshot: Pick<ProviderSnapshot, 'errorInfo' | 'quotaFetchedAt'> | null,
+    runtime: Pick<ProviderRuntimeState, 'completedAt' | 'sources'> | null
+): string {
+    const {_} = tr;
+    if (runtime?.sources.limits === 'failed' && (runtime.completedAt ?? -Infinity) >= timestamp && snapshot?.errorInfo?.recovery === 'reauthenticate') {
+        if ((snapshot.quotaFetchedAt ?? Infinity) < timestamp)
+            return formatText(_('Reset at %s - usage is probably back to 0%% - sign in again to update'), date);
+        return formatText(_('Reset at %s - sign in again to update'), date);
+    }
+    return formatText(_('Reset at %s - waiting for a new reading'), date);
+}
+
+export function windowCaption(
+    tr: Translator,
+    window: Partial<UsageWindow> | null,
+    dateTime: (timestamp: number) => string,
+    now = Date.now(),
+    snapshot: Pick<ProviderSnapshot, 'errorInfo' | 'quotaFetchedAt'> | null = null,
+    runtime: Pick<ProviderRuntimeState, 'completedAt' | 'sources'> | null = null
+): string {
     const {_} = tr;
     if (!window)
         return _('No data yet');
@@ -79,11 +102,11 @@ export function windowCaption(tr: Translator, window: Partial<UsageWindow> | nul
     const parts = durationUntil(window.resetAt ?? null, now);
     let reset: string;
     if (!parts) {
-        reset = _('Reset time unknown');
+        reset = window.startsWithNextMessage ? _('Starts with your next message') : _('Reset time unknown');
     } else {
         const date = dateTime(parts.timestamp);
         if (parts.expired)
-            reset = formatText(_('Reset time passed (%s)'), date);
+            reset = pastResetCaption(tr, parts.timestamp, date, snapshot, runtime);
         else if (parts.totalMinutes < 1)
             reset = formatText(_('Resets now (%s)'), date);
         else

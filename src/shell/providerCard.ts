@@ -217,14 +217,13 @@ class WindowItem extends PopupMenu.PopupBaseMenuItem {
         this._onSelect();
     }
 
-    update(window: SnapshotWindow | null, mode: PanelPercentageMode, shown: boolean, automatic: boolean, pace: PaceLine | null): void {
+    update(window: SnapshotWindow | null, caption: string, mode: PanelPercentageMode, shown: boolean, automatic: boolean, pace: PaceLine | null): void {
         const percent = displayPercent(window, mode);
         const pressure = pressureClass(window);
         const value = window ? displayLabel(TRANSLATOR, window, mode) : _('Unavailable');
         this._value.set_text(value);
         this._meter.value = percent ?? 0;
         this._meter.visible = percent !== null;
-        const caption = windowCaption(TRANSLATOR, window, dateTimeLabel);
         this._caption.set_text(shown && automatic ? formatText(_('%s - chosen automatically'), caption) : caption);
         for (const actor of [this._meter, this._value]) {
             actor.remove_style_class_name('tokengrill-warning');
@@ -336,7 +335,7 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
         }));
     }
 
-    private _updateLimits(instance: ProviderInstance, snapshot: ProviderSnapshot | null, mode: PanelPercentageMode): void {
+    private _updateLimits(instance: ProviderInstance, snapshot: ProviderSnapshot | null, runtime: ProviderRuntimeState | null, mode: PanelPercentageMode): void {
         const rows = this._rows(instance, snapshot).slice(0, MAX_LIMIT_ROWS);
         const keys = JSON.stringify(rows.map(row => [row.key, row.title]));
         if (keys !== this._limitKeys) {
@@ -350,9 +349,11 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
             });
         }
         const shown = new Set(snapshot?.shownLimits ?? []);
+        const now = Date.now();
         rows.forEach((row, index) => {
             const pace = instance.showPace && row.window?.pace ? paceLine(TRANSLATOR, row.window.pace, clockLabel) : null;
-            this._limits[index]!.update(row.window, mode, shown.has(row.key), instance.topBar.automatic, pace);
+            const caption = windowCaption(TRANSLATOR, row.window, dateTimeLabel, now, snapshot, runtime);
+            this._limits[index]!.update(row.window, caption, mode, shown.has(row.key), instance.topBar.automatic, pace);
         });
         this._legend.setText(isShown(instance)
             ? _('Checked limits are shown in the top bar')
@@ -392,7 +393,7 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
         this._signIn.visible = snapshot?.errorInfo?.recovery === 'reauthenticate' && snapshot.signIn !== null;
         this._renew.visible = canRenewSignIn(instance);
         this._renew.setToggleState(instance.renewSignIn);
-        this._updateLimits(instance, snapshot, mode);
+        this._updateLimits(instance, snapshot, runtime, mode);
         const balance = snapshot?.balance ?? null;
         this._balance.setText(balance ? formatText(_('%s left - prepaid balance'), formatMoney(balance, 2)) : null);
 

@@ -64,6 +64,41 @@ async def test_due_provider_is_collected_on_tick() -> None:
     assert len(h.calls) == 2
 
 
+async def test_quota_resets_refresh_once_each_before_the_regular_interval() -> None:
+    h = Harness(300)
+    h.scheduler.set_providers([provider("a")])
+    assert h.scheduler.request(["a"])
+    await h.scheduler._tick()
+    h.scheduler.set_quota_resets("a", [1_020_000, 1_020_000, 1_050_000, 900_000, None], 1_000_000)
+    h.now = 1049
+    await h.scheduler._tick()
+    assert len(h.calls) == 1
+    h.now = 1050
+    await h.scheduler._tick()
+    assert h.calls[-1] == [{"provider": provider("a"), "manual": False}]
+    h.now = 1079
+    await h.scheduler._tick()
+    assert len(h.calls) == 2
+    h.now = 1080
+    await h.scheduler._tick()
+    assert len(h.calls) == 3
+
+
+async def test_new_quota_reading_replaces_deadlines_and_removal_clears_them() -> None:
+    h = Harness(300)
+    h.scheduler.set_providers([provider("a")])
+    h.scheduler.set_quota_resets("a", [1_020_000], 1_000_000)
+    h.scheduler.set_quota_resets("a", [1_030_000], 1_000_000)
+    h.now = 1050
+    await h.scheduler._tick()
+    assert h.calls == []
+    h.scheduler.set_providers([])
+    h.scheduler.set_providers([provider("a")])
+    h.now = 1060
+    await h.scheduler._tick()
+    assert h.calls == []
+
+
 async def test_disabled_providers_are_not_scheduled_and_removed_ones_are_dropped() -> None:
     h = Harness(300)
     h.scheduler.set_providers([provider("off", False), provider("gone")])
