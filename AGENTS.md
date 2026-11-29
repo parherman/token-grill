@@ -233,8 +233,8 @@ Rules for the service (network and data):
   user did not ask for, in a file, or in a log. The only secret that enters the
   service is a pasted API key (`SaveApiKey`, and `apiKey` of `AddAccounts`).
 
-- If you add a host, also add it to the host table in the README (under "The
-  service") and to the description in `metadata.json`.
+- If you add a host, also add it to the host table in the README (under
+  "Privacy and network access") and to the description in `metadata.json`.
 
 - Read the files and keyrings of other tools read-only, off the event loop. Do
   not write to them. Keep refreshed tokens only in memory. Do not unlock a
@@ -246,9 +246,11 @@ Rules for the service (network and data):
   service runs `claude auth status` for an expired Claude Code sign-in, or
   starts `codex app-server` and asks it for the account with `refreshToken`,
   and reads the file again (SV-5).
-  Do not refresh a Kiro token either: AWS SSO-OIDC replaces
+  Do not refresh a Kiro token either: AWS SSO-OIDC can replace
   the refresh token, and kiro-cli deletes its sign-in when its own refresh is
-  then rejected. Antigravity (Google) tokens can be refreshed in memory. The
+  then rejected. Only for an account whose `renewSignIn` is on, the service
+  runs `kiro-cli whoami` for an expired sign-in in the default kiro-cli
+  database (SV-5). Antigravity (Google) tokens can be refreshed in memory. The
   agy keyring token has no client that Token Grill can use: only for an
   account whose `renewSignIn` is on, the service starts `agy acp` and asks it
   to authenticate (SV-5).
@@ -319,7 +321,7 @@ same.
   the extension (R-12, LG-4).
 
 - **The User-Agent names the monitored services.** The Antigravity quota API
-  (`cloudcode-pa`) returns 403 if the User-Agent does not contain Antigravity.
+  (`daily-cloudcode-pa`) returns 403 if the User-Agent does not contain Antigravity.
   The HTTP client of the service sets one User-Agent for every request. Thus,
   the single `USER_AGENT` identifies Token Grill and names the services that
   it reads (SV-2, Q-12). It does not claim to be the Antigravity
@@ -331,7 +333,7 @@ same.
   the fixed table in `core/signIn.ts`, never from a D-Bus reply. For an
   account outside the default home (the service sends `homeIsDefault`), `env`
   sets the CLI's own variable (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`,
-  `GH_CONFIG_DIR`), so the right account signs in. The value of that variable
+  `GH_CONFIG_DIR`, `KIMI_CODE_HOME`), so the right account signs in. The value of that variable
   is the account home from the account data; it is one argument, quoted with
   `GLib.shell_quote()`. `shell/signIn.ts` uses `Gio.AppInfo.create_from_commandline()`
   with `NEEDS_TERMINAL`, so GLib picks the terminal and no shell parses the
@@ -371,6 +373,17 @@ same.
   file, and `OPENAI_API_KEY` and `CODEX_API_KEY` are removed. One file renews
   at a time. It stops after 30 s or on cancellation, and a failure makes the
   next attempt wait longer, from 5 minutes up to 1 hour.
+
+- **The service runs `kiro-cli whoami` for an expired kiro-cli sign-in.** It
+  does this only for an account whose switch `renewSignIn` the user turned
+  on. It is off by default. kiro-cli deletes its sign-in when a refresh is
+  rejected, so only kiro-cli may spend the refresh token. `whoami` renews the
+  sign-in and writes the kiro-cli database, with no prompt
+  (`providers/kiro/renewal.py`). The argv is fixed, no shell parses it, and
+  the output is discarded. Only the database in the default kiro-cli folder
+  is renewed, because kiro-cli has no option for another folder. One database
+  renews at a time. It stops after 30 s or on cancellation, and a failure
+  makes the next attempt wait longer, from 5 minutes up to 1 hour.
 
 - **The Copy buttons write a fixed setup command to the clipboard.** The popup
   (`shell/serviceCard.ts`) calls `St.Clipboard.set_text()`. The preferences

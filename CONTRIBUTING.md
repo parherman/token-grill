@@ -104,6 +104,26 @@ The pack and review commands do these steps:
   Shexli on extensions.gnome.org does not, and the reviewers accept 51. Thus,
   the check accepts only this finding (PRACTICES T-2).
 
+## Try a release without logging out
+
+[`tools/try.sh`](tools/try.sh) opens a release archive in a nested GNOME Shell
+window. The nested shell has its own settings, extensions and keyring. Your
+session does not change. The script needs the Mutter devkit. On Debian or
+Ubuntu, the package is `mutter-dev-bin`.
+
+```sh
+bash tools/try.sh tokengrill@sh02sahil.github.io.shell-extension.zip
+```
+
+For a build of this repository, run `npm run pack && npm run try`.
+
+The nested shell reads the sign-ins of your apps, but not the keys in your
+keyring. To try an API key, paste it again in the nested shell. The first key
+asks for a password for a new test keyring. When you close the window, the
+script deletes the test settings and the test keyring. The script also needs
+the service: install it and run `tokengrill setup` first. The nested shell
+starts its own copy of the service, with the test settings.
+
 ## Do a test in a nested shell
 
 Use a separate data directory and a separate state directory. Thus, the nested

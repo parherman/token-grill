@@ -35,11 +35,11 @@
 - The journal diagnostics switch is no longer in the extension. The setting
   (`journalDiagnostics`) now belongs to the service. The README shows the
   command that sets it.
-- Renew Expired Sign-In: a switch of each Claude Code, Codex CLI, and agy
-  account, in the account's preferences and in the popup. It is off by
-  default. When you turn it on and the sign-in of that account has expired,
+- Renew Expired Sign-In: a switch of each Claude Code, Codex CLI, agy, and
+  kiro-cli account, in the account's preferences and in the popup. It is off
+  by default. When you turn it on and the sign-in of that account has expired,
   the service starts the installed CLI of the account in the background:
-  `claude auth status`, the Codex app server, or `agy acp`. The CLI renews
+  `claude auth status`, the Codex app server, `agy acp`, or `kiro-cli whoami`. The CLI renews
   the sign-in and saves it, and the service reads it again. This keeps the
   readings current when you mostly use a service on another computer, and you
   no longer need to open agy in a terminal to renew its sign-in. No CLI opens
@@ -47,6 +47,9 @@
   in it. After a failure, the next attempt waits 5 minutes, and the wait
   doubles up to 1 hour. A revoked sign-in still needs Sign In Again in a
   Terminal.
+- Kimi Code: Sign In Again in a Terminal runs `kimi login`, with
+  `KIMI_CODE_HOME` set for an account outside `~/.kimi-code`. Before, the popup
+  only told you to start kimi and run /login.
 - Kiro and Cursor no longer need the Gda library. The extension no longer
   needs libsecret.
 - A history scan that stops in the middle of a file, for example at a screen
@@ -64,13 +67,20 @@
 - `tokengrill uninstall --purge` names each folder that it could not delete
   and exits with an error, instead of reporting that everything is deleted.
 - Kiro: Token Grill no longer renews an expired `kiro-cli` sign-in itself.
-  AWS replaces the refresh token at each renewal, so a renewal by Token Grill
-  could sign `kiro-cli` out. When the popup shows that the sign-in has
-  expired, use `kiro-cli`, or sign in again with `kiro-cli login`.
+  AWS can replace the refresh token at a renewal, so a renewal by Token Grill
+  could sign `kiro-cli` out. Turn on Renew Expired Sign-In to let `kiro-cli`
+  renew it, or use `kiro-cli`, or sign in again with `kiro-cli login`.
 - Antigravity: the usage service now sends a limit for each model instead of
   the five-hour and weekly limits. Token Grill shows each model as its own
   limit. Before, the refresh failed with "The service response did not
-  contain any usage limits".
+  contain any usage limits". The usage service can leave out the Gemini
+  models, so Token Grill also reads the model list of Antigravity and shows a
+  Gemini limit when the usage service leaves them out (a Gemini Pro and a
+  Gemini Flash limit if the account has separate ones).
+- Antigravity: Token Grill now reads the limits from
+  `daily-cloudcode-pa.googleapis.com`, the host that agy and the Antigravity
+  app use. On `cloudcode-pa.googleapis.com`, the Gemini models showed as unused
+  even while agy used them.
 - Security fixes from an audit of 0.5.0:
   - Sign In Again in a Terminal: a `%` in the name of an account folder can
     no longer change the command that the terminal runs.
@@ -78,7 +88,8 @@
     text. Before, a name with `&` or `<` showed as an empty row, and a limit
     name from a service could add a link.
   - `tokengrill status` prints a control character from a service, such as a
-    terminal escape sequence, as `?`.
+    terminal escape sequence, as `?`. `tokengrill status --json` writes such
+    characters as JSON escapes.
   - A service response with very large numbers or very long lists can no
     longer stop the service at start, make the state of all accounts
     unreadable, or slow down the top bar. The service cuts such values when
@@ -88,7 +99,23 @@
   - When you remove or disable an account, or turn off Live Quota, during a
     refresh, the service no longer reads that account once more.
   - A session log line that the service cannot read is skipped, and the
-    refresh of the account continues.
+    refresh of the account continues. This now includes a time near year 1
+    or year 9999.
+
+Contributors:
+
+- Xavier Bestel (@bestouff) reported that Claude Code kept asking for a new
+  sign-in (#16) and wrote its fix, the renewal through the Claude Code CLI
+  (#17). The per-account Renew Expired Sign-In switch grew from it.
+- Par Eriksson (@parherman) added GNOME Shell 51 support (#11) and proposed
+  the usage pace (#14) in 0.4.1.
+
+Credits:
+
+- Just Perfection, extensions.gnome.org reviewer, whose review of 0.4.0 moved
+  the sign-in reading into the separate tokengrill service.
+- The security audits used the Cloudflare security-audit skill.
+- Static review with Shexli.
 
 ## 0.4.1
 

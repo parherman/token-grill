@@ -63,11 +63,11 @@ is in the GNOME keyring.
 
 The service reads the credentials that the tools of each service stored on this
 computer, read-only. It never unlocks a keyring, and it never uses a Codex or
-a Claude refresh token itself.
+a Claude or a Kiro refresh token itself.
 
 The account field `renewSignIn` is off by default. Turn it on for an account
 in the extension: **Renew Expired Sign-In**, in the account's preferences or in
-the popup. It applies to Claude Code, Codex CLI, and agy accounts. When the
+the popup. It applies to Claude Code, Codex CLI, agy, and kiro-cli accounts. When the
 sign-in of such an account has expired, the service starts the installed CLI of
 the account, and the CLI renews and saves its own sign-in:
 
@@ -79,6 +79,8 @@ the account, and the CLI renews and saves its own sign-in:
 - agy: `agy acp`, without a display. The service sends the Agent Client
   Protocol requests `initialize` and `authenticate`, and agy saves the sign-in
   in the keyring.
+- Kiro: `kiro-cli whoami`, only for the kiro-cli database in its default
+  folder. The service discards the output.
 
 The service stops the CLI after 30 seconds and reads the sign-in again. After
 a failure, the next attempt for that sign-in waits 5 minutes, and the wait
@@ -86,9 +88,68 @@ doubles after each further failure, up to 1 hour. A config file of service
 0.1.3 with the setting `claudeRenewal` turned on turns the switch on for each
 Claude Code account.
 
+Only one sign-in file or database renews at a time. No CLI runs a prompt or
+opens a conversation; agy starts the MCP servers that you set up in it. For
+Claude Code, the service turns off the automatic updates and the other
+nonessential traffic of the CLI. For Codex, it removes `OPENAI_API_KEY` and
+`CODEX_API_KEY`, so they cannot select another sign-in. For agy, it removes
+`DISPLAY` and `WAYLAND_DISPLAY` and makes `BROWSER` do nothing, so a sign-in
+that cannot be renewed opens no window. A revoked sign-in still needs **Sign
+In Again in a Terminal**.
+
+### Sign-ins that the service reads
+
+Each account has a home folder; an account can also name its own credential
+file and sessions folder.
+
+| App | What the service reads |
+| --- | ---------------------- |
+| Codex CLI | `<home>/auth.json` (default `~/.codex`); with local history, `<home>/sessions/` and `<home>/archived_sessions/` |
+| Claude Code | `<home>/.credentials.json` (default `~/.claude`); with local history, `<home>/projects/` |
+| Kiro CLI | `<home>/data.sqlite3` (default `$XDG_DATA_HOME/kiro-cli`), read-only with the SQLite `query_only` guard, again only after its size or time changes |
+| Antigravity | The first of `acp_token.json`, `oauth_creds.json`, and `credentials.json` in the home (default `~/.gemini/antigravity-cli`), else the keyring item of agy (`service=gemini`, `username=antigravity`) |
+| OpenCode | `$XDG_DATA_HOME/opencode/auth.json` |
+| GitHub CLI | `~/.config/gh/hosts.yml` and the keyring item `service=gh:github.com` |
+| Copilot CLI | The keyring item `service=copilot-cli` |
+| Kimi CLI | `~/.kimi-code/credentials/kimi-code.json` and `~/.kimi-code/config.toml` |
+| Cursor | `<home>/User/globalStorage/state.vscdb` (default `$XDG_CONFIG_HOME/Cursor`), the `cursorAuth/accessToken` and `cursorAuth/cachedEmail` rows, read-only as for Kiro |
+| Cursor CLI | `~/.config/cursor/auth.json` |
+| DeepSeek | The `env` of the Claude Code `settings.json`, or a pasted key in the Token Grill keyring item |
+
+A Cursor database without its `-wal` and `-shm` files is read from a private
+copy in `$XDG_RUNTIME_DIR/token-grill/`, removed at once, because SQLite would
+otherwise create files beside it. Newer Cursor versions can encrypt the
+sign-in with a key from the keyring; the service does not decrypt the secrets
+of other apps, so it shows that the sign-in is encrypted. An expired
+Antigravity file token is refreshed with Google and kept only in memory. The
+Kiro usage response and the Cursor database carry the e-mail address of the
+account; the popup shows it so that you can see which account the app uses,
+and the service writes it to no file.
+
 The service's HTTP client sends a credential only to its own service, over HTTPS,
 with no redirects, and only to the hosts in the table in the
 [main README](https://github.com/sh02sahil/token-grill/blob/main/README.md#privacy-and-network-access). It has no telemetry.
+
+## Diagnostics
+
+The service writes its messages to the journal:
+
+```sh
+journalctl --user -t io.github.sh02sahil.TokenGrill -t tokengrill
+```
+
+To also write each refresh step there, turn on the `journalDiagnostics`
+setting (and set it to `false` to stop):
+
+```sh
+busctl --user call io.github.sh02sahil.TokenGrill /io/github/sh02sahil/TokenGrill \
+    io.github.sh02sahil.TokenGrill1 SetSettings s '{"journalDiagnostics":true}'
+```
+
+The diagnostics keep the latest 200 refresh steps: the host and path of each
+request, the field names and types of each response, and the error codes. The
+service removes tokens, keys, e-mail addresses, and your home folder before it
+writes a step.
 
 ## Uninstall
 
