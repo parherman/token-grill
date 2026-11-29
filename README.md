@@ -5,7 +5,7 @@ Codex, Claude, Kiro, Antigravity, GitHub Copilot, OpenCode Go, Kimi Code, and
 Cursor, and the DeepSeek balance. It monitors more than one account of each
 service at the same time.
 
-![Token Grill open on the GNOME desktop](docs/screenshots/usage-dashboard.png)
+![The Token Grill popup open on a Codex account, with the five-hour and weekly limits, their usage pace, and the top bar with rings](docs/screenshots/usage-dashboard.png)
 
 ## Functions
 
@@ -23,7 +23,15 @@ service at the same time.
   Codex CLI, agy, or kiro-cli account renew its own expired sign-in. Refer to
   [Sign-ins](#sign-ins).
 
-![Token Grill's compact panel indicator](docs/screenshots/panel-indicator.png)
+<p>
+  <img src="docs/screenshots/panel-indicator.png" width="49%" alt="The top bar with three accounts shown as one, two, and three rings, each with a usage pace mark">
+  <img src="docs/screenshots/popup-antigravity.png" width="49%" alt="The popup on an Antigravity account with its five-hour, weekly, and Gemini limits">
+</p>
+
+<p>
+  <img src="docs/screenshots/notification.png" width="49%" alt="A Token Grill notification that names the account, the limit, and its reset time">
+  <img src="docs/screenshots/prefs-accounts.png" width="49%" alt="The Accounts page of the preferences, with accounts grouped by service">
+</p>
 
 ## Install
 
@@ -94,6 +102,8 @@ or Kiro sign-in itself. Instead:
   `kiro-cli whoami`. The CLI renews and saves its own sign-in. No CLI runs a
   prompt or opens a conversation. A failure makes the next try wait longer, from
   5 minutes up to 1 hour. The details are in [service/README.md](service/README.md).
+
+![The preferences of one account, with Usage Pace, Renew Expired Sign-In, the account color, and its home folder](docs/screenshots/prefs-account.png)
 
 ## Privacy and network access
 
