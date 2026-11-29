@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import re
 import uuid
 from dataclasses import dataclass
@@ -98,7 +99,12 @@ def default_settings() -> Settings:
 
 
 def _is_number(value: object) -> TypeGuard[float]:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _truthy(value: object) -> bool:
@@ -189,9 +195,7 @@ def normalize_provider(entry: object) -> list[ProviderInstance]:
             and app == metadata.apps[0]
             and entry.get("localHistoryEnabled") is True,
             "topBar": _normalize_top_bar(entry.get("topBar")),
-            "lowBalance": float(low)
-            if isinstance(low, int | float) and not isinstance(low, bool) and low >= 0
-            else None,
+            "lowBalance": float(low) if _is_number(low) and low >= 0 else None,
             "showPace": entry.get("showPace") is True,
             "renewSignIn": entry.get("renewSignIn") is True,
         }

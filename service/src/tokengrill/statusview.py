@@ -1,5 +1,6 @@
 """The plain-text account overview printed by `tokengrill status`."""
 
+import json
 import re
 import unicodedata
 from typing import Final
@@ -27,6 +28,16 @@ def _plain(text: str) -> str:
     escape sequence would reach the terminal as a command: a new title, a cleared screen or a link. Every
     control and format character, which includes the bidirectional overrides, is printed as '?'."""
     return "".join("?" if unicodedata.category(char).startswith("C") else char for char in text)
+
+
+def plain_json(text: str) -> str:
+    """The same characters as `_plain`, in JSON text: written as escapes, so the terminal never acts on them
+    and the parsed value stays the same. Outside strings, JSON text has only tab, line feed and carriage
+    return of them, which inside strings are already escapes."""
+    return "".join(
+        json.dumps(char)[1:-1] if unicodedata.category(char).startswith("C") and char not in "\t\n\r" else char
+        for char in text
+    )
 
 
 def error_text(error: ErrorInfo) -> str:

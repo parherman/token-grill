@@ -15,7 +15,7 @@ from tokengrill import API_VERSION, __version__
 from tokengrill.core.paths import config_dir, data_dir, runtime_dir, state_dir
 from tokengrill.core.timemath import now_ms
 from tokengrill.core.types import ServiceState
-from tokengrill.statusview import render_status
+from tokengrill.statusview import plain_json, render_status
 
 BUS_NAME: Final = "io.github.sh02sahil.TokenGrill"
 OBJECT_PATH: Final = "/io/github/sh02sahil/TokenGrill"
@@ -283,7 +283,7 @@ def _status(as_json: bool, refresh: bool) -> int:
         )
         return 1
     if as_json:
-        print(text)
+        print(plain_json(text))
     else:
         print(render_status(json.loads(text), now_ms()), end="")
     return 0

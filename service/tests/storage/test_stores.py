@@ -181,11 +181,16 @@ async def test_damaged_checkpoints_are_dropped_on_load(tmp_path: Path) -> None:
 
 async def test_balances_drop_invalid_references(tmp_path: Path) -> None:
     path = tmp_path / "b.json"
-    path.write_text('{"schemaVersion":1,"accounts":{"ok":{"currency":"USD","full":1,"last":1},"bad":{"currency":1}}}')
+    huge = "9" * 400
+    path.write_text(
+        '{"schemaVersion":1,"accounts":{"ok":{"currency":"USD","full":1,"last":1},"bad":{"currency":1},'
+        f'"huge":{{"currency":"USD","full":{huge},"last":1}}}}}}'
+    )
     store = BalanceStore(path)
     await store.load()
     assert store.get("ok") == {"currency": "USD", "full": 1, "last": 1}
     assert store.get("bad") is None
+    assert store.get("huge") is None
 
 
 async def test_readings_set_strips_name_and_pace_and_removes_cleared(tmp_path: Path) -> None:

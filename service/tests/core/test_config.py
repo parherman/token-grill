@@ -360,3 +360,17 @@ async def test_save_is_private_and_load_round_trips(tmp_path: Path) -> None:
     assert stat.S_IMODE((tmp_path / "sub").stat().st_mode) == 0o700
     assert stat.S_IMODE((tmp_path / "sub" / "config.json").stat().st_mode) == 0o600
     assert store.load() == config
+
+
+def test_numbers_that_are_not_finite_fall_back() -> None:
+    [huge] = normalize_provider(entry(kind="deepseek", app="keyring", lowBalance=10**400, sortOrder=10**400))
+    assert huge["lowBalance"] is None
+    assert huge["sortOrder"] == 0
+    [infinite] = normalize_provider(
+        entry(kind="deepseek", app="keyring", lowBalance=float("inf"), sortOrder=float("nan"))
+    )
+    assert infinite["lowBalance"] is None
+    assert infinite["sortOrder"] == 0
+    [normal] = normalize_provider(entry(kind="deepseek", app="keyring", lowBalance=5, sortOrder=3))
+    assert normal["lowBalance"] == 5.0
+    assert normal["sortOrder"] == 3

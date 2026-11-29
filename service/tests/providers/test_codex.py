@@ -420,6 +420,8 @@ for line in sys.stdin:
     if message["method"] == "account/read" and message["params"].get("refreshToken") and not os.environ.get("FAKE_CODEX_FAIL"):
         with open(os.path.join(home, "auth.json"), "w") as auth:
             json.dump({"tokens": {"access_token": os.environ["FAKE_CODEX_TOKEN"], "refresh_token": "new"}}, auth)
+    if os.environ.get("FAKE_CODEX_LONG"):
+        print("x" * 100_000, flush=True)
     print(json.dumps({"id": message["id"], "result": {}}), flush=True)
 """
 
@@ -536,6 +538,27 @@ async def test_a_failed_codex_renewal_waits_before_the_next_try(
         assert snap["errorInfo"] is not None
         assert snap["errorInfo"]["code"] == "auth-expired"
     assert [call.get("method") for call in _codex_calls(log)].count("account/read") == 1
+
+
+async def test_a_reply_line_over_the_reader_limit_is_a_failed_renewal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = _install_fake_codex(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_CODEX_LONG", "1")
+    _write_expired(tmp_path / "home")
+    collector = CodexCollector()
+    recorded: list[list[str]] = []
+    for _ in range(2):
+        ctx, steps = _renewal_ctx(tmp_path, [])
+        snap = await collector.collect(make_instance(tmp_path / "home", renew=True), empty_snapshot("acct"), ctx)
+        assert snap["errorInfo"] is not None
+        assert snap["errorInfo"]["code"] == "auth-expired"
+        recorded.append(steps)
+    assert any(step.startswith("sign-in") for step in recorded[0])
+    calls = _codex_calls(log)
+    assert [call.get("method") for call in calls].count("account/read") == 0
+    # The failure counts as one: the second pass waits instead of starting codex again.
+    assert sum(1 for call in calls if "argv" in call) == 1
 
 
 async def test_a_missing_codex_is_an_expired_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

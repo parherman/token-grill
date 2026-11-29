@@ -70,9 +70,13 @@ def _parse_date(text: str) -> int | None:
         parsed = datetime.fromisoformat(text.strip())
     except ValueError:
         return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC) if "T" not in text and " " not in text.strip() else parsed.astimezone()
-    return (parsed - _EPOCH) // _MS
+    try:
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC) if "T" not in text and " " not in text.strip() else parsed.astimezone()
+        return (parsed - _EPOCH) // _MS
+    except (ValueError, OverflowError, OSError):
+        # A local time within a day of year 1 or 9999 has no UTC time that datetime can hold.
+        return None
 
 
 def to_epoch_ms(value: object) -> int | float | None:

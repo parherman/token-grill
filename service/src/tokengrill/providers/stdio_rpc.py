@@ -20,14 +20,20 @@ class StdioPeer:
     async def request(self, request_id: int, method: str, params: Mapping[str, object]) -> bool:
         """True when the CLI answers without an error. Notifications before the reply are skipped."""
         await self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
-        while line := await self._stdout.readline():
+        while True:
+            try:
+                line = await self._stdout.readline()
+            except ValueError:
+                # A line over the reader's limit is not a reply this client could read.
+                return False
+            if not line:
+                return False
             try:
                 message = json.loads(line)
             except ValueError:
                 continue
             if isinstance(message, dict) and message.get("id") == request_id:
                 return "error" not in message
-        return False
 
     async def _send(self, message: Mapping[str, object]) -> None:
         self._stdin.write((json.dumps(message) + "\n").encode())

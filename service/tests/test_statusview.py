@@ -1,8 +1,9 @@
+import json
 from pathlib import Path
 
 from tokengrill.core.config import new_provider
 from tokengrill.core.types import ErrorInfo, ProviderSnapshot, ServiceState, UsageWindow
-from tokengrill.statusview import error_text, render_status
+from tokengrill.statusview import error_text, plain_json, render_status
 
 NOW = 1_800_000_000_000
 MINUTE = 60_000
@@ -100,3 +101,13 @@ def test_render_status_without_accounts() -> None:
     state = _state()
     state["accounts"] = []
     assert render_status(state, NOW) == "No accounts are set up.\n"
+
+
+def test_json_output_escapes_control_and_bidi_characters_and_parses_the_same() -> None:
+    state = {"schema": 1, "name": "a" + chr(0x9B) + "b" + chr(0x202E) + "c" + chr(0x7F), "list": [1, 2]}
+    text = json.dumps(state, ensure_ascii=False, indent=1)
+    shown = plain_json(text)
+    assert all(ord(char) < 0x7F or ord(char) > 0x9F for char in shown)
+    assert chr(0x202E) not in shown
+    assert json.loads(shown) == state
+    assert plain_json('{"name": "Personal"}') == '{"name": "Personal"}'
