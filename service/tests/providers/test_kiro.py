@@ -1,4 +1,7 @@
+import contextlib
 import json
+import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -11,6 +14,7 @@ from tokengrill.core.types import ProviderInstance, RefreshPhase, RefreshSource,
 from tokengrill.net.http import KIRO_SERVICE_HOSTS, HttpClient, is_allowed_host, service_error_reason
 from tokengrill.providers import sqlite as sqlite_module
 from tokengrill.providers.base import CollectorContext
+from tokengrill.providers.kiro import renewal
 from tokengrill.providers.kiro.auth import (
     KiroAuthRecords,
     is_kiro_refreshable,
@@ -216,7 +220,7 @@ KIRO_REGION = "us-east-1"
 FUTURE_S = int(datetime(2100, 1, 1, tzinfo=UTC).timestamp())
 
 
-def make_instance(home: Path, live: bool = True) -> ProviderInstance:
+def make_instance(home: Path, live: bool = True, renew: bool = False) -> ProviderInstance:
     return {
         "schemaVersion": 2,
         "id": "acct",
@@ -234,6 +238,7 @@ def make_instance(home: Path, live: bool = True) -> ProviderInstance:
         "topBar": {"automatic": True, "limits": []},
         "lowBalance": None,
         "showPace": True,
+        "renewSignIn": renew,
     }
 
 
@@ -487,8 +492,8 @@ async def test_an_expired_token_without_refresh_material_is_auth_expired_and_sen
 
 
 async def test_an_expired_token_is_never_refreshed_and_the_database_is_untouched(tmp_path: Path) -> None:
-    """AWS SSO-OIDC replaces the refresh token on each refresh, so a refresh by Token Grill would leave
-    kiro-cli with a rejected token, and kiro-cli deletes its sign-in when its own refresh is rejected."""
+    """AWS SSO-OIDC can replace the refresh token, so a refresh by Token Grill could leave kiro-cli with a
+    rejected token, and kiro-cli deletes its sign-in when its own refresh is rejected."""
     path = write_database(tmp_path / "home", expires_at=1000, refreshable=True)
     before = path.read_bytes()
     calls: list[httpx.Request] = []
@@ -504,6 +509,162 @@ async def test_an_expired_token_is_never_refreshed_and_the_database_is_untouched
     assert snap["errorInfo"] is not None
     assert snap["errorInfo"]["code"] == "auth-expired"
     assert path.read_bytes() == before
+
+
+@pytest.fixture
+def kiro_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The default kiro-cli database, and a fake kiro-cli that renews it."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    home = tmp_path / "data" / "kiro-cli"
+    executable = tmp_path / "bin" / "kiro-cli"
+    executable.parent.mkdir()
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sqlite3, sys, time\n"
+        "from pathlib import Path\n"
+        f"home = Path({str(home)!r})\n"
+        "with (home / 'calls').open('a') as calls:\n"
+        "    calls.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd(), 'pid': os.getpid()}) + '\\n')\n"
+        "print('private CLI output someone@example.com')\n"
+        "print('private CLI error', file=sys.stderr)\n"
+        "mode = (home / 'mode').read_text() if (home / 'mode').exists() else 'renew'\n"
+        "if mode == 'hang': time.sleep(60)\n"
+        "if mode == 'fail': sys.exit(1)\n"
+        "if mode == 'unchanged': sys.exit(0)\n"
+        "db = sqlite3.connect(home / 'data.sqlite3')\n"
+        "token = json.loads(db.execute(\"select value from auth_kv where key = 'kirocli:odic:token'\").fetchone()[0])\n"
+        f"token.update(access_token='renewed', expires_at={FUTURE_S})\n"
+        "db.execute(\"update auth_kv set value = ? where key = 'kirocli:odic:token'\", (json.dumps(token),))\n"
+        "db.commit()\n"
+    )
+    executable.chmod(0o700)
+    monkeypatch.setenv("PATH", str(executable.parent))
+    return home
+
+
+def _usage_handler(seen: list[str]) -> httpx.MockTransport:
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["Authorization"])
+        return httpx.Response(200, json=USAGE)
+
+    return httpx.MockTransport(handle)
+
+
+async def test_an_expired_sign_in_never_starts_kiro_cli_while_renewal_is_off(tmp_path: Path, kiro_home: Path) -> None:
+    write_database(kiro_home, expires_at=1000, refreshable=True)
+    seen: list[str] = []
+    snap = await KiroCollector().collect(
+        make_instance(kiro_home), empty_snapshot("acct"), make_ctx(tmp_path, _usage_handler(seen))
+    )
+    assert snap["errorInfo"] is not None
+    assert snap["errorInfo"]["code"] == "auth-expired"
+    assert seen == []
+    assert not (kiro_home / "calls").exists()
+
+
+async def test_an_expired_sign_in_is_renewed_by_kiro_cli_and_used_for_usage(
+    tmp_path: Path, kiro_home: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    write_database(kiro_home, expires_at=1000, refreshable=True)
+    seen: list[str] = []
+    ctx = make_ctx(tmp_path, _usage_handler(seen))
+    collector = KiroCollector()
+    snap = await collector.collect(make_instance(kiro_home, renew=True), empty_snapshot("acct"), ctx)
+    assert snap["state"] == "ready"
+    assert seen == ["Bearer renewed"]
+    call = json.loads((kiro_home / "calls").read_text())
+    assert call["argv"] == ["whoami"]
+    assert call["cwd"] == "/"
+    assert capfd.readouterr() == ("", "")
+    await collector.collect(make_instance(kiro_home, renew=True), snap, ctx)
+    assert len((kiro_home / "calls").read_text().splitlines()) == 1
+
+
+async def test_only_the_default_kiro_cli_database_is_renewed(tmp_path: Path, kiro_home: Path) -> None:
+    other = tmp_path / "other"
+    write_database(other, expires_at=1000, refreshable=True)
+    seen: list[str] = []
+    snap = await KiroCollector().collect(
+        make_instance(other, renew=True), empty_snapshot("acct"), make_ctx(tmp_path, _usage_handler(seen))
+    )
+    assert snap["errorInfo"] is not None
+    assert snap["errorInfo"]["code"] == "auth-expired"
+    assert not (kiro_home / "calls").exists()
+
+
+async def test_a_sign_in_without_a_refresh_token_is_not_renewed(tmp_path: Path, kiro_home: Path) -> None:
+    write_database(kiro_home, expires_at=1000)
+    snap = await KiroCollector().collect(
+        make_instance(kiro_home, renew=True), empty_snapshot("acct"), make_ctx(tmp_path, _usage_handler([]))
+    )
+    assert snap["errorInfo"] is not None
+    assert snap["errorInfo"]["code"] == "auth-expired"
+    assert not (kiro_home / "calls").exists()
+
+
+@pytest.mark.parametrize("mode", ["unchanged", "fail", "hang"])
+async def test_a_failed_kiro_renewal_keeps_the_error_and_is_throttled(
+    tmp_path: Path, kiro_home: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    write_database(kiro_home, expires_at=1000, refreshable=True)
+    (kiro_home / "mode").write_text(mode)
+    monkeypatch.setattr(renewal, "RENEWAL_TIMEOUT_SECONDS", 0.2)
+    now = 0.0
+    monkeypatch.setattr(renewal, "monotonic", lambda: now)
+    seen: list[str] = []
+    ctx = make_ctx(tmp_path, _usage_handler(seen))
+    collector = KiroCollector()
+    for _ in range(2):
+        snap = await collector.collect(make_instance(kiro_home, renew=True), empty_snapshot("acct"), ctx)
+        assert snap["errorInfo"] is not None
+        assert snap["errorInfo"]["code"] == "auth-expired"
+    assert seen == []
+    assert len((kiro_home / "calls").read_text().splitlines()) == 1
+    if mode == "hang":
+        with pytest.raises(ProcessLookupError):
+            os.kill(json.loads((kiro_home / "calls").read_text())["pid"], 0)
+    now += renewal.RETRY_SECONDS
+    await collector.collect(make_instance(kiro_home, renew=True), empty_snapshot("acct"), ctx)
+    assert len((kiro_home / "calls").read_text().splitlines()) == 2
+
+
+async def test_each_failed_kiro_renewal_doubles_the_wait(
+    tmp_path: Path, kiro_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_database(kiro_home, expires_at=1000, refreshable=True)
+    (kiro_home / "mode").write_text("fail")
+    now = 0.0
+    monkeypatch.setattr(renewal, "monotonic", lambda: now)
+    ctx = make_ctx(tmp_path, _usage_handler([]))
+    renewer = renewal.KiroRenewal()
+
+    async def attempts_at(moment: float) -> int:
+        nonlocal now
+        now = moment
+        with contextlib.suppress(ServiceError):
+            await renewer.renew(make_instance(kiro_home, renew=True), ctx)
+        return len((kiro_home / "calls").read_text().splitlines())
+
+    assert await attempts_at(0) == 1
+    assert await attempts_at(299) == 1
+    assert await attempts_at(300) == 2
+    assert await attempts_at(300 + 599) == 2
+    assert await attempts_at(300 + 600) == 3
+
+
+async def test_a_missing_kiro_cli_is_recorded_and_keeps_the_error(
+    tmp_path: Path, kiro_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_database(kiro_home, expires_at=1000, refreshable=True)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(renewal, "cli_environment", lambda: {"PATH": str(tmp_path / "empty")})
+    steps: list[tuple[str, str]] = []
+    ctx = make_ctx(tmp_path, _usage_handler([]))
+    ctx.record = lambda step, detail: steps.append((step, detail))  # type: ignore[method-assign]
+    snap = await KiroCollector().collect(make_instance(kiro_home, renew=True), empty_snapshot("acct"), ctx)
+    assert snap["errorInfo"] is not None
+    assert snap["errorInfo"]["code"] == "auth-expired"
+    assert ("sign-in", "kiro-cli could not start") in steps
 
 
 async def test_credential_status_covers_fresh_refreshable_expired_missing_and_unreadable(tmp_path: Path) -> None:

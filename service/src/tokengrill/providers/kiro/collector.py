@@ -15,6 +15,7 @@ from tokengrill.providers.kiro.auth import (
 )
 from tokengrill.providers.kiro.endpoints import kiro_usage_request_body, kiro_usage_url
 from tokengrill.providers.kiro.normalize import KiroUsage, normalize_kiro_usage
+from tokengrill.providers.kiro.renewal import KiroRenewal
 from tokengrill.providers.kiro.usage_policy import KiroRejectedTokens, kiro_usage_error
 
 
@@ -41,6 +42,7 @@ class KiroCollector:
         # Stored sign-ins, re-read only when the database changes on disk. A failed read is not cached.
         self._stored: dict[str, _Stored] = {}
         self._rejected = KiroRejectedTokens()
+        self._renewal = KiroRenewal()
 
     async def collect(
         self, instance: ProviderInstance, snapshot: ProviderSnapshot, ctx: CollectorContext
@@ -67,6 +69,9 @@ class KiroCollector:
 
     async def _limits(self, instance: ProviderInstance, ctx: CollectorContext) -> KiroUsage:
         stored = await self._stored_auth(instance)
+        if not is_kiro_token_fresh(stored.auth.expires_at):
+            await self._renewal.renew(instance, ctx)
+            stored = await self._stored_auth(instance)
         known = None if ctx.manual else self._rejected.get(instance["id"], stored.fingerprint)
         if known is not None:
             raise known
@@ -89,9 +94,8 @@ class KiroCollector:
         return entry
 
     async def _fetch_limits(self, ctx: CollectorContext, stored: KiroAuth) -> KiroUsage:
-        # Token Grill never refreshes a kiro-cli sign-in. AWS SSO-OIDC replaces the refresh token on each
-        # refresh and rejects the old one, and kiro-cli deletes its sign-in when its own refresh is then
-        # rejected, so a refresh here would sign kiro-cli out. Only kiro-cli renews its sign-in.
+        # Token Grill never refreshes a kiro-cli sign-in itself. AWS SSO-OIDC can replace the refresh token,
+        # and kiro-cli deletes its sign-in when its own refresh is then rejected. Only kiro-cli renews it.
         if not is_kiro_token_fresh(stored.expires_at):
             raise _auth_expired()
         auth = stored
