@@ -1,5 +1,3 @@
-// What the top bar shows: one entry per service, holding the accounts the user
-// ticked in the popup.  Pure, so the Shell code only draws the result.
 import {limitName} from './display.js';
 import type {Translator} from './i18n.js';
 import {BALANCE_KEY} from './types.js';
@@ -20,11 +18,8 @@ export interface TopBarAccount {
     accent: AccentValue;
     limits: SnapshotWindow[];
     balance: Balance | null;
-    // The balance is below the amount the user asked to be warned at.
     low: boolean;
-    // Nothing to draw: the ticked limits are not in the latest reading.
     missing: boolean;
-    // How fast the shown limits are used, when the account shows its pace.
     pace: PaceLevel | null;
 }
 
@@ -37,9 +32,6 @@ export function isShown(instance: Pick<ProviderInstance, 'topBar'>): boolean {
     return instance.topBar.automatic || instance.topBar.limits.length > 0;
 }
 
-// One line for preferences, which have no readings: limits are named from their keys.
-// The names come from the account's last reading; a limit without a reading
-// keeps its key.
 export function topBarSummary(tr: Translator, selection: TopBarSelection, windows: SnapshotWindow[]): string {
     const {_} = tr;
     if (selection.automatic)
@@ -69,7 +61,6 @@ export function topBarGroups(providers: ProviderInstance[], snapshots: Map<strin
         }
         const snapshot = snapshots.get(provider.id) ?? null;
         const limits = snapshot ? snapshot.windows.filter(window => snapshot.shownLimits.includes(window.key)) : [];
-        // Pick Automatically shows the balance meter of a balance service, so it warns too.
         const showsBalance = provider.topBar.limits.includes(BALANCE_KEY) || limits.some(window => window.key === BALANCE_KEY);
         const balance = showsBalance ? snapshot?.balance ?? null : null;
         const low = balance !== null && provider.lowBalance !== null && balance.amount < provider.lowBalance;

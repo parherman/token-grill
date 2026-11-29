@@ -3,11 +3,8 @@ import GLib from 'gi://GLib';
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-
 import {execLine} from '../core/signIn.js';
 
-// The user asked for it from the popup, so the login runs where they can see
-// and answer it: in their terminal, which GLib picks. No shell parses the command.
 export function openSignIn(argv: string[]): void {
     try {
         const app = Gio.AppInfo.create_from_commandline(execLine(argv), null, Gio.AppInfoCreateFlags.NEEDS_TERMINAL);

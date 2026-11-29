@@ -14,11 +14,10 @@ import {hasLoginCommand, loginCommand} from '../core/signIn.js';
 import type {AccountApp, AccountDraft, Candidate, ProviderKind} from '../core/types.js';
 import {CandidateList} from './candidateList.js';
 import type {PrefsContext} from './context.js';
-import {isDismissal, markField, presentAddError, presentKeyError, providerIcon, setAccessibleLabel} from './widgets.js';
+import {addAccounts, isDismissal, markField, presentAddError, presentKeyError, providerIcon, setAccessibleLabel} from './widgets.js';
 
 Gio._promisify(Gtk.FileDialog.prototype, 'select_folder', 'select_folder_finish');
 
-// Apps whose sign-in lives in a home folder, so an account can be added by its folder.
 const HOME_APPS: Partial<Record<AccountApp, ProviderKind>> = {
     'codex-cli': 'codex',
     'claude-code': 'claude',
@@ -30,17 +29,14 @@ const HOME_APPS: Partial<Record<AccountApp, ProviderKind>> = {
     'cursor-agent': 'cursor',
 };
 
-// The service stores the pasted key first and adds the account only when the keyring took it.
 const KEY_DRAFT: AccountDraft = {kind: 'deepseek', app: 'keyring', accountHome: '', displayName: providerMetadata('deepseek').label};
 
-// Shown when an app has no account to add.
 function emptyHint(app: AccountApp): string {
     if (hasLoginCommand(app))
         return formatText(_('Sign in with %s, then try again'), loginCommand(app));
     return _('Sign in with the app, then try again');
 }
 
-// Starts from the app the user signs in with; every account lands in its own service.
 export class AddAccountDialog extends Adw.Dialog {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillAddAccountDialog'}, this);
@@ -48,7 +44,6 @@ export class AddAccountDialog extends Adw.Dialog {
 
     private readonly _context: PrefsContext;
     private readonly _view = new Adw.NavigationView();
-    // Replies that arrive after the dialog is closed are dropped.
     private readonly _cancellable = new Gio.Cancellable();
 
     constructor(context: PrefsContext) {
@@ -69,7 +64,6 @@ export class AddAccountDialog extends Adw.Dialog {
     }
 
     private _linkRow(title: string, subtitle: string, kind: ProviderKind, open: () => void): Adw.ActionRow {
-        // Callers pass fixed names; markup stays off as for every row whose text is not a literal here.
         const row = new Adw.ActionRow({title, subtitle, activatable: true, use_markup: false});
         row.add_prefix(providerIcon(this._context.extensionPath, kind));
         row.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
@@ -80,7 +74,6 @@ export class AddAccountDialog extends Adw.Dialog {
     private _appsPage(): Adw.NavigationPage {
         const group = new Adw.PreferencesGroup({title: _('Which App Do You Use?')});
         const open = (app: AccountApp, title: string) => () => this._view.push(this._candidatesPage(title, app));
-        // App names are product names and stay as they are.
         group.add(this._linkRow('Codex CLI', '', 'codex', open('codex-cli', 'Codex CLI')));
         group.add(this._linkRow('Claude Code', '', 'claude', open('claude-code', 'Claude Code')));
         group.add(this._linkRow('Kiro', '', 'kiro', open('kiro-cli', 'Kiro')));
@@ -101,7 +94,6 @@ export class AddAccountDialog extends Adw.Dialog {
             title: _('Where Are You Signed In to GitHub?'),
             description: _('VS Code keeps its Copilot sign-in private, so sign in once with one of these apps'),
         });
-        // Translators: a command to run, then the command to type inside it.
         const copilotLogin = formatText(_('%s, then %s'), loginCommand('copilot-cli'), '/login');
         group.add(this._linkRow('Copilot CLI', copilotLogin, 'copilot', () => this._view.push(this._candidatesPage('Copilot CLI', 'copilot-cli'))));
         group.add(this._linkRow('GitHub CLI', loginCommand('github-cli'), 'copilot', () => this._view.push(this._candidatesPage('GitHub CLI', 'github-cli'))));
@@ -135,8 +127,6 @@ export class AddAccountDialog extends Adw.Dialog {
         return navigation;
     }
 
-    // Discovery finds only homes that already hold a sign-in or history; a new
-    // or signed-out account is added by its folder, then signed in from the popup.
     private _homeGroup(kind: ProviderKind, app: AccountApp): Adw.PreferencesGroup {
         const group = new Adw.PreferencesGroup({
             title: _('Another Home Folder'),
@@ -159,14 +149,13 @@ export class AddAccountDialog extends Adw.Dialog {
         row.add_suffix(browse);
         row.connect('apply', () => {
             const text = row.text.trim();
-            // Two apps can share a home, such as Claude Code and DeepSeek in ~/.claude.
             const draft: AccountDraft = {kind, app, accountHome: text, displayName: providerMetadata(kind).label};
             this._request(client => client.validateAccount(draft), errors => {
                 markField(row, errors.accountHome);
                 if (errors.accountHome)
                     return;
                 const name = homeName(kind, GLib.path_get_basename(expandPath(text)));
-                this._add([{...draft, displayName: name}], row, row);
+                addAccounts(this, this._context, [{...draft, displayName: name}], row, this._cancellable, row);
             });
         });
         group.add(row);
@@ -179,7 +168,7 @@ export class AddAccountDialog extends Adw.Dialog {
         list.connectChanged(anySelected => {
             add.sensitive = anySelected;
         });
-        add.connect('clicked', () => this._add(list.selected(), add));
+        add.connect('clicked', () => addAccounts(this, this._context, list.selected(), add, this._cancellable));
         return list.group;
     }
 
@@ -188,7 +177,6 @@ export class AddAccountDialog extends Adw.Dialog {
         const page = new Adw.PreferencesPage();
         const navigation = this._page('DeepSeek', page, add);
         const search = (client: ServiceClient) => Promise.all([client.discover('opencode'), client.discover('claude-settings')]);
-        // A pasted key needs no search, so a refused search still leaves the paste group.
         this._request(search, ([openCode, settings]) => {
             const candidates = [...openCode.filter(candidate => candidate.kind === 'deepseek'), ...settings];
             if (candidates.length)
@@ -216,7 +204,6 @@ export class AddAccountDialog extends Adw.Dialog {
 
     private _saveKey(entry: Adw.PasswordEntryRow, save: Gtk.Button): void {
         const key = entry.text.trim();
-        // With no keyring running, D-Bus can take about 25 seconds to give up.
         save.sensitive = false;
         save.label = _('Saving...');
         this._context.request(client => client.addAccounts([{...KEY_DRAFT, apiKey: key}]), {
@@ -233,30 +220,6 @@ export class AddAccountDialog extends Adw.Dialog {
                 save.sensitive = true;
                 save.label = _('Save to Keyring');
                 presentKeyError(this);
-            },
-            cancellable: this._cancellable,
-        });
-    }
-
-    // The page shows the new accounts when the service announces them. The control that asked stays
-    // insensitive until the service answers. A folder that the service refuses is marked on its row.
-    private _add(drafts: AccountDraft[], busy: Gtk.Widget, row: Adw.EntryRow | null = null): void {
-        busy.sensitive = false;
-        this._context.request(client => client.addAccounts(drafts), {
-            done: ({errors}) => {
-                if (!Object.keys(errors).length) {
-                    this.close();
-                    return;
-                }
-                busy.sensitive = true;
-                if (row !== null)
-                    markField(row, errors['0']?.accountHome);
-                else
-                    presentAddError(this, errors);
-            },
-            failed: () => {
-                busy.sensitive = true;
-                presentAddError(this, null);
             },
             cancellable: this._cancellable,
         });

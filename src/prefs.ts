@@ -21,7 +21,6 @@ export default class TokenGrillPreferences extends ExtensionPreferences {
         css.load_from_path(`${this.path}/prefs.css`);
         Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
-        // One client per window; the service owns the accounts and the settings it uses itself.
         const context = new PrefsContext(
             window, this.path, logger, (handlers, cancellable) => new ServiceClient('prefs', handlers, logger, cancellable));
         const general = new GeneralPage(settings, context);
@@ -32,20 +31,15 @@ export default class TokenGrillPreferences extends ExtensionPreferences {
             const status = context.client.status;
             service.update(status);
             const connected = status === 'connected';
-            // The pages are in the window exactly while the service page is not.
             if (connected === (service.get_parent() === null))
                 return;
             if (connected) {
-                // Preferences opened before the Shell imported the 0.4 accounts import them too; only
-                // the Shell empties the 0.4 key.
                 context.request(client => importOnce(settings, client));
                 pages.forEach(page => window.add(page));
                 window.remove(service);
-                // The window does not pick another page when its visible page goes.
                 window.set_visible_page(general);
                 return;
             }
-            // What was opened from the pages goes with them.
             window.get_visible_dialog()?.close();
             window.pop_subpage();
             window.add(service);
@@ -54,7 +48,6 @@ export default class TokenGrillPreferences extends ExtensionPreferences {
         });
 
         window.connect('close-request', () => {
-            // Cancels the client's calls before the client goes.
             context.destroy();
             context.client.destroy();
             Gtk.StyleContext.remove_provider_for_display(display, css);

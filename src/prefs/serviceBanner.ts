@@ -1,4 +1,3 @@
-// What Preferences show instead of their pages while the service is missing, too old or silent.
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import GObject from 'gi://GObject';
@@ -6,8 +5,8 @@ import Gtk from 'gi://Gtk';
 
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import {formatText} from '../core/i18n.js';
-import type {ClientStatus} from '../core/serviceState.js';
 import {serviceStatusContent, type ServiceCardPart, type ServiceFailure} from '../core/serviceMessages.js';
+import type {ClientStatus} from '../core/serviceState.js';
 import {TRANSLATOR} from './translator.js';
 import {setAccessibleLabel} from './widgets.js';
 
@@ -21,7 +20,6 @@ function textLabel(text: string, cssClasses: string[]): Gtk.Label {
     return new Gtk.Label({label: text, wrap: true, justify: Gtk.Justification.CENTER, css_classes: cssClasses});
 }
 
-// Adw.StatusPage is a final type, so the banner holds one instead of extending it.
 class ServiceBanner extends Adw.Bin {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillServiceBanner'}, this);
@@ -38,7 +36,6 @@ class ServiceBanner extends Adw.Bin {
         this.set_child(this._page);
     }
 
-    // The failure the banner shows. While the client tries again, the banner keeps the last one.
     get failure(): ServiceFailure | null {
         return this._failure;
     }
@@ -55,7 +52,6 @@ class ServiceBanner extends Adw.Bin {
             this._checkAgain.sensitive = status !== 'connecting';
     }
 
-    // Replacing the child releases the previous parts with their buttons.
     private _rebuild(failure: ServiceFailure): void {
         this._checkAgain = null;
         this._page.icon_name = ICONS[failure];
@@ -69,7 +65,6 @@ class ServiceBanner extends Adw.Bin {
         this._page.set_child(box);
     }
 
-    // The title goes to the status page itself, in _rebuild().
     private _part(part: ServiceCardPart): Gtk.Widget {
         switch (part.kind) {
         case 'hint':
@@ -117,8 +112,6 @@ class ServiceBanner extends Adw.Bin {
     }
 }
 
-// The only page of the window while the service is not connected: a spinner during the first
-// check, then the banner.
 export class ServicePage extends Adw.PreferencesPage {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillServicePage'}, this);
@@ -128,7 +121,6 @@ export class ServicePage extends Adw.PreferencesPage {
     private readonly _spinner = new Adw.Spinner({width_request: 32, height_request: 32, margin_top: 48});
 
     constructor(onCheckAgain: () => void) {
-        // Alone in the window, the page has no view switcher, so it needs no title.
         super();
         this._banner = new ServiceBanner(onCheckAgain);
         const group = new Adw.PreferencesGroup();

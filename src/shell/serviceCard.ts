@@ -1,4 +1,3 @@
-// What the popup shows instead of the accounts while the service is missing, too old or silent.
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -6,8 +5,8 @@ import St from 'gi://St';
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {formatText} from '../core/i18n.js';
-import type {ClientStatus} from '../core/serviceState.js';
 import {serviceStatusContent, type ServiceCardPart, type ServiceFailure} from '../core/serviceMessages.js';
+import type {ClientStatus} from '../core/serviceState.js';
 import {StaticMenuItem} from './providerCard.js';
 import {TRANSLATOR} from './translator.js';
 
@@ -37,7 +36,6 @@ export class ServiceCard extends StaticMenuItem {
         this.visible = false;
     }
 
-    // The failure the card shows. While the client tries again, the card keeps the last one.
     get failure(): ServiceFailure | null {
         return this._failure;
     }
@@ -50,7 +48,6 @@ export class ServiceCard extends StaticMenuItem {
             this._rebuild(status);
         }
         this.visible = this._failure !== null;
-        // A check in progress shows as an insensitive button, so a click has a visible effect.
         if (this._checkAgain)
             this._checkAgain.reactive = status !== 'connecting';
     }

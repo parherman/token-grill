@@ -6,7 +6,7 @@ import Gtk from 'gi://Gtk';
 import {gettext as _, ngettext} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import {isCancellation} from '../core/gio.js';
 import {providerIconFile} from '../core/providerMetadata.js';
-import type {AccentColor, ProviderKind, Settings} from '../core/types.js';
+import type {AccentColor, AccountDraft, ProviderKind, Settings} from '../core/types.js';
 import type {PrefsContext} from './context.js';
 
 export function providerIcon(extensionPath: string, kind: ProviderKind): Gtk.Image {
@@ -33,7 +33,6 @@ export function accentName(color: AccentColor): string {
     return names[color];
 }
 
-// The codes of the service's account checks.
 function validationMessage(code: string): string | null {
     switch (code) {
     case 'required':
@@ -57,7 +56,6 @@ export function markField(row: Adw.EntryRow, code: string | undefined): void {
     }
 }
 
-// The fields the service refused, by draft; null when the call itself failed.
 export function presentAddError(parent: Gtk.Widget, errors: Record<string, Record<string, string>> | null): void {
     const codes = Object.values(errors ?? {}).flatMap(fields => Object.values(fields));
     const count = Math.max(1, Object.keys(errors ?? {}).length);
@@ -70,6 +68,35 @@ export function presentAddError(parent: Gtk.Widget, errors: Record<string, Recor
     alert.present(parent);
 }
 
+export function addAccounts(
+    dialog: Adw.Dialog,
+    context: PrefsContext,
+    drafts: AccountDraft[],
+    busy: Gtk.Widget,
+    cancellable: Gio.Cancellable,
+    row: Adw.EntryRow | null = null
+): void {
+    busy.sensitive = false;
+    context.request(client => client.addAccounts(drafts), {
+        done: ({errors}) => {
+            if (!Object.keys(errors).length) {
+                dialog.close();
+                return;
+            }
+            busy.sensitive = true;
+            if (row !== null)
+                markField(row, errors['0']?.accountHome);
+            else
+                presentAddError(dialog, errors);
+        },
+        failed: () => {
+            busy.sensitive = true;
+            presentAddError(dialog, null);
+        },
+        cancellable,
+    });
+}
+
 export function presentKeyError(parent: Gtk.Widget): void {
     const alert = new Adw.AlertDialog({heading: _('Could Not Save the Key'), body: _('The system keyring did not save the key.')});
     alert.add_response('close', _('Close'));
@@ -79,8 +106,6 @@ export function presentKeyError(parent: Gtk.Widget): void {
 type NumberSetting = 'refreshIntervalSeconds' | 'alertStepPercent';
 type SwitchSetting = 'alertsEnabled';
 
-// A setting that the service keeps: the row follows the service, and a change the user makes is
-// sent to it. A refused change puts the row back.
 export function bindServiceNumber(context: PrefsContext, key: NumberSetting, row: Adw.SpinRow): void {
     const show = () => {
         const settings = context.settings;
@@ -116,7 +141,6 @@ export function bindServiceSwitch(context: PrefsContext, key: SwitchSetting, row
     });
 }
 
-// Closing the file dialog is a choice, not a failure.
 export function isDismissal(error: unknown): boolean {
     return isCancellation(error) || (error instanceof GLib.Error && error.matches(Gtk.DialogError, Gtk.DialogError.DISMISSED));
 }

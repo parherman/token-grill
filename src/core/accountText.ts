@@ -1,10 +1,7 @@
-// Texts that Preferences show about an account.
 import type {Translator} from './i18n.js';
 import {providerMetadata} from './providerMetadata.js';
 import type {ProviderKind} from './types.js';
 
-// The state names that the service reports. Null for a state that a newer service reports and
-// this version has no words for.
 export function credentialLabel(tr: Translator, state: string): string | null {
     const {_} = tr;
     switch (state) {
@@ -29,8 +26,6 @@ export function credentialLabel(tr: Translator, state: string): string | null {
     }
 }
 
-// A second Codex or Claude account lives in its own home such as ~/.codex-work,
-// so the suffix is the only name it has. Other folders keep the service name.
 export function homeName(kind: ProviderKind, folder: string): string {
     const label = providerMetadata(kind).label;
     const prefix = `.${kind}`;

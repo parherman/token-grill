@@ -66,7 +66,6 @@ export class NotificationsPage extends Adw.PreferencesPage {
 
         this._updateAccounts();
         context.watch('accounts', () => this._updateAccounts());
-        // The popup keeps the account it shows in GSettings.
         const activeId = settings.connect('changed::active-provider-id', () => this._updateAccounts());
         context.window.connect('close-request', () => {
             settings.disconnect(activeId);
@@ -85,7 +84,6 @@ export class NotificationsPage extends Adw.PreferencesPage {
         this._send.sensitive = hasAccounts;
     }
 
-    // The service sends the alert to the Shell, which shows it even when usage notifications are off.
     private _sendTest(): void {
         const provider = this._providers[this._account.selected];
         if (!provider)

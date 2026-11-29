@@ -65,7 +65,6 @@ export class ReorderDialog extends Adw.Dialog {
         const last = this._providers.length - 1;
         this._providers.forEach((provider, index) => {
             const {label} = providerMetadata(provider.kind);
-            // A name from the user is text, not Pango markup.
             const row = new Adw.ActionRow({
                 use_markup: false,
                 title: provider.displayName,
@@ -107,15 +106,8 @@ export class ReorderDialog extends Adw.Dialog {
     private _drop(providerId: string, targetId: string, after: boolean): void {
         if (providerId === targetId)
             return;
-        const provider = this._providers.find(item => item.id === providerId);
-        if (!provider)
-            return;
-        const remaining = this._providers.filter(item => item.id !== providerId);
-        const targetIndex = remaining.findIndex(item => item.id === targetId);
-        if (targetIndex < 0)
-            return;
-        remaining.splice(targetIndex + (after ? 1 : 0), 0, provider);
-        this._providers = remaining;
-        this._render();
+        const targetIndex = this._providers.filter(item => item.id !== providerId).findIndex(item => item.id === targetId);
+        if (targetIndex >= 0)
+            this._move(providerId, targetIndex + (after ? 1 : 0));
     }
 }

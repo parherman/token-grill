@@ -1,13 +1,11 @@
 import {formatText, type Translator} from './i18n.js';
 import type {PaceLevel, PaceState} from './types.js';
 
-// The line under a limit in the popup.
 export interface PaceLine {
     state: PaceLevel;
     text: string;
 }
 
-// The service works out the pace; a time it sent that has passed since means the limit is used up.
 export function paceLine(tr: Translator, pace: PaceState, clock: (timestamp: number) => string, now = Date.now()): PaceLine {
     const {_} = tr;
     const {state, runsOutAt} = pace;

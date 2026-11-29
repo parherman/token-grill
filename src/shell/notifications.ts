@@ -4,8 +4,6 @@ import type {NotificationText} from '../core/notificationPolicy.js';
 import type {ProviderInstance} from '../core/types.js';
 import {providerGicon} from './accountChip.js';
 
-// One message-tray source per account, so each alert carries the account's name and icon.
-// The service decides when an alert is due, so nothing here keeps alert state.
 export class Notifier {
     private readonly _extensionPath: string;
     private readonly _sources = new Map<string, MessageTray.Source>();
@@ -19,7 +17,6 @@ export class Notifier {
         source.addNotification(new MessageTray.Notification({source, title: text.title, body: text.body, isTransient: true}));
     }
 
-    // The sources of removed accounts go with them.
     keepOnly(accountIds: readonly string[]): void {
         const kept = new Set(accountIds);
         for (const [id, source] of [...this._sources]) {
@@ -34,8 +31,6 @@ export class Notifier {
         this._sources.clear();
     }
 
-    // The banner shows the source title as its header, so each alert retitles
-    // the account's source. Alerts are transient, so no older entry keeps a stale header.
     private _sourceFor(instance: Pick<ProviderInstance, 'id' | 'kind'>, title: string): MessageTray.Source {
         const icon = providerGicon(this._extensionPath, instance.kind);
         const existing = this._sources.get(instance.id);

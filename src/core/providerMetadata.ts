@@ -1,12 +1,9 @@
-import type {AccentColor, AccountApp, CanonicalQuotaWindow, ProviderKind} from './types.js';
+import type {AccountApp, CanonicalQuotaWindow, ProviderKind} from './types.js';
 
 interface ProviderMetadata {
     label: string;
-    defaultAccent: AccentColor;
-    iconFile: string;
     quotaWindows: CanonicalQuotaWindow[];
     localHistorySupported: boolean;
-    // The apps an account can be read from; the first is the default.
     apps: readonly [AccountApp, ...AccountApp[]];
     measure: 'limits' | 'balance';
 }
@@ -14,8 +11,6 @@ interface ProviderMetadata {
 const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     codex: {
         label: 'Codex',
-        defaultAccent: 'green',
-        iconFile: 'codex-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly'],
         localHistorySupported: true,
         apps: ['codex-cli', 'opencode'],
@@ -23,8 +18,6 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     },
     claude: {
         label: 'Claude',
-        defaultAccent: 'orange',
-        iconFile: 'claude-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly'],
         localHistorySupported: true,
         apps: ['claude-code', 'opencode'],
@@ -32,8 +25,6 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     },
     kiro: {
         label: 'Kiro',
-        defaultAccent: 'purple',
-        iconFile: 'kiro-symbolic.svg',
         quotaWindows: ['monthly'],
         localHistorySupported: false,
         apps: ['kiro-cli'],
@@ -41,8 +32,6 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     },
     antigravity: {
         label: 'Antigravity',
-        defaultAccent: 'teal',
-        iconFile: 'antigravity-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly'],
         localHistorySupported: false,
         apps: ['antigravity'],
@@ -50,8 +39,6 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     },
     copilot: {
         label: 'Copilot',
-        defaultAccent: 'slate',
-        iconFile: 'copilot-symbolic.svg',
         quotaWindows: ['monthly'],
         localHistorySupported: false,
         apps: ['github-cli', 'copilot-cli', 'opencode'],
@@ -59,8 +46,6 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     },
     'opencode-go': {
         label: 'OpenCode Go',
-        defaultAccent: 'yellow',
-        iconFile: 'opencode-go-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly', 'monthly'],
         localHistorySupported: false,
         apps: ['opencode'],
@@ -68,8 +53,6 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     },
     deepseek: {
         label: 'DeepSeek',
-        defaultAccent: 'blue',
-        iconFile: 'deepseek-symbolic.svg',
         quotaWindows: [],
         localHistorySupported: false,
         apps: ['keyring', 'opencode', 'claude-settings'],
@@ -77,8 +60,6 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     },
     kimi: {
         label: 'Kimi Code',
-        defaultAccent: 'pink',
-        iconFile: 'kimi-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly', 'monthly'],
         localHistorySupported: false,
         apps: ['kimi-cli', 'opencode'],
@@ -86,8 +67,6 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     },
     cursor: {
         label: 'Cursor',
-        defaultAccent: 'slate',
-        iconFile: 'cursor-symbolic.svg',
         quotaWindows: ['monthly'],
         localHistorySupported: false,
         apps: ['cursor', 'cursor-agent'],
@@ -100,5 +79,5 @@ export function providerMetadata(kind: ProviderKind): ProviderMetadata {
 }
 
 export function providerIconFile(kind: ProviderKind): string {
-    return providerMetadata(kind).iconFile;
+    return `${kind}-symbolic.svg`;
 }

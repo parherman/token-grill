@@ -121,7 +121,8 @@ test('the retry source is removed in destroy()', async () => {
     const source = await read(CLIENT);
     assert.match(source, /_retryId = GLib\.timeout_add_seconds\(GLib\.PRIORITY_DEFAULT, seconds,/);
     assert.match(source, /RETRY_SECONDS = 15;/);
-    assert.match(destroyBody(source), /GLib\.Source\.remove\(this\._retryId\)/);
+    assert.match(destroyBody(source), /this\._clearRetry\(\)/);
+    assert.match(source, /private _clearRetry\(\): void \{\n {8}if \(this\._retryId !== null\) \{\n {12}GLib\.Source\.remove\(this\._retryId\);/);
     // The owner's cancellable is the only one: the client neither makes nor cancels its own (R-11).
     assert.match(source, /private readonly _cancellable: Gio\.Cancellable\n {4}\) \{\}/);
     assert.doesNotMatch(source, /new Gio\.Cancellable\(\)|_cancellable\.cancel\(\)/);

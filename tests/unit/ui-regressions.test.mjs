@@ -93,8 +93,10 @@ test('refresh progress uses the native shell spinner and UI uses centralized pac
     assert.doesNotMatch(dashboard, /rotation-angle-z/);
     assert.match(widgets, /Gio\.FileIcon\.new\(file\)/);
     assert.match(widgets, /providerIconFile\(kind\)/);
+    assert.match(metadata, /return `\$\{kind\}-symbolic\.svg`;/);
+    const icons = await readdir(new URL('../../resources/icons/providers/', import.meta.url));
     for (const kind of ['codex', 'claude', 'kiro', 'antigravity', 'copilot', 'opencode-go', 'deepseek', 'kimi', 'cursor'])
-        assert.match(metadata, new RegExp(`iconFile: '${kind}-symbolic\\.svg'`));
+        assert.ok(icons.includes(`${kind}-symbolic.svg`), kind);
     assert.match(chip, /Gio\.icon_new_for_string\(`\$\{extensionPath\}\/icons\/providers\/\$\{providerIconFile\(kind\)\}`\)/);
 });
 
@@ -269,7 +271,7 @@ test('the renewal switch belongs to each account, in its page and in the popup',
     assert.match(account, /if \(renew\.active !== this\._provider\.renewSignIn\)/);
     assert.match(card, /this\._renew\.visible = canRenewSignIn\(instance\);/);
     assert.match(card, /this\._renew\.setToggleState\(instance\.renewSignIn\);/);
-    assert.match(card, /this\._actions\.setRenewSignIn\(instance, state\)/);
+    assert.match(card, /this\._actions\.setRenewSignIn\(instance\.id, state\)/);
     assert.match(runtime, /client\.updateAccount\(\{id: providerId, renewSignIn: on\}\)/);
 });
 
@@ -461,13 +463,12 @@ test('adding waits for the service with its button off and shows a refusal', asy
     const [add, discover, widgets, accounts] = await Promise.all([
         read('src/prefs/addAccountDialog.ts'), read('src/prefs/discoverDialog.ts'), read('src/prefs/widgets.ts'), read('src/prefs/accountsPage.ts'),
     ]);
-    assert.match(add, /busy\.sensitive = false;\s*this\._context\.request\(client => client\.addAccounts\(drafts\)/);
-    assert.match(add, /this\._add\(list\.selected\(\), add\)/);
-    assert.match(discover, /done\.sensitive = false;\s*context\.request\(client => client\.addAccounts\(list\.selected\(\)\)/);
-    for (const source of [add, discover]) {
-        assert.match(source, /presentAddError\(this, errors\)/);
+    assert.match(widgets, /busy\.sensitive = false;\s*context\.request\(client => client\.addAccounts\(drafts\)/);
+    assert.match(widgets, /presentAddError\(dialog, errors\)/);
+    assert.match(add, /addAccounts\(this, this\._context, list\.selected\(\), add, this\._cancellable\)/);
+    assert.match(discover, /addAccounts\(this, context, list\.selected\(\), done, cancellable\)/);
+    for (const source of [add, discover, widgets])
         assert.doesNotMatch(source, /logger\.warn/);
-    }
     assert.match(widgets, /ngettext\('Could Not Add the Account', 'Could Not Add the Accounts', count\)/);
     // A fixed path changes the rows, so the credential status is checked again.
     const shown = accounts.slice(accounts.indexOf('function shownKey'), accounts.indexOf('export class AccountsPage'));

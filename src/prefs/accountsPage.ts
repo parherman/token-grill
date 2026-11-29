@@ -17,7 +17,6 @@ import {ReorderDialog} from './reorderDialog.js';
 import {TRANSLATOR} from './translator.js';
 import {providerIcon, setAccessibleLabel} from './widgets.js';
 
-// Accounts of one service stay together even when the saved order interleaves them.
 function byService(providers: ProviderInstance[]): Array<[ProviderKind, ProviderInstance[]]> {
     const groups = new Map<ProviderKind, ProviderInstance[]>();
     for (const provider of providers) {
@@ -37,8 +36,6 @@ function accountSubtitle(provider: ProviderInstance, windows: SnapshotWindow[], 
     return parts.reduce((left, right) => formatText(_('%s - %s'), left, right));
 }
 
-// What the rows show or check, so a change that the rows already show does not rebuild them. A changed
-// path rebuilds them, so the credential status is checked again.
 function shownKey(providers: ProviderInstance[]): string {
     return JSON.stringify(providers.map(provider => [
         provider.id, provider.kind, provider.app, provider.displayName, provider.enabled, provider.topBar,
@@ -53,14 +50,12 @@ export class AccountsPage extends Adw.PreferencesPage {
 
     private readonly _context: PrefsContext;
     private _groups: Adw.PreferencesGroup[] = [];
-    // One rendering of the rows: the credential checks of a replaced row are dropped.
     private _cancellable = new Gio.Cancellable();
     private _shown = '';
 
     constructor(context: PrefsContext) {
         super({title: _('Accounts'), icon_name: 'system-users-symbolic'});
         this._context = context;
-        // The popup changes what each account shows in the top bar while this window is open.
         context.watch('accounts', () => {
             if (shownKey(context.accounts) !== this._shown)
                 this._render();
@@ -122,7 +117,6 @@ export class AccountsPage extends Adw.PreferencesPage {
 
     private _buildRow(provider: ProviderInstance): Adw.ActionRow {
         const row = new Adw.ActionRow({
-            // A name or a limit label from the service is text, not Pango markup.
             use_markup: false,
             title: provider.displayName,
             subtitle: accountSubtitle(provider, this._context.windows(provider.id), _('Checking credentials...')),
@@ -146,7 +140,6 @@ export class AccountsPage extends Adw.PreferencesPage {
         return row;
     }
 
-    // The switch already shows the change, so the account list it brings back keeps the rows.
     private _setEnabled(providerId: string, enabled: boolean): void {
         this._shown = shownKey(this._context.accounts.map(provider => provider.id === providerId ? {...provider, enabled} : provider));
         this._context.request(client => client.updateAccount({id: providerId, enabled}), {

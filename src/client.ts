@@ -15,13 +15,9 @@ import {INTERFACE_NAME, INTERFACE_XML, MIN_API_VERSION, OBJECT_PATH, SERVICE_NAM
 export type {ClientStatus};
 
 const RETRY_SECONDS = 15;
-// Each try starts the service again, so a service that keeps failing is tried less and less often.
 const MAX_RETRY_SECONDS = 300;
-// A Hello that meets the idle exit: the bus starts a new service as soon as the old one has gone.
 const SHUTTING_DOWN_RETRY_SECONDS = 1;
-// The service starts on the first call and answers Hello after it has read its files.
 const CALL_TIMEOUT_MS = 30000;
-// Storing a key can wait for the user to answer the keyring's unlock prompt, so it has no time limit.
 const NO_TIMEOUT = GLib.MAXINT32;
 const ERROR_PREFIX = `${SERVICE_NAME}.Error.`;
 
@@ -29,16 +25,12 @@ type ClientKind = 'shell' | 'prefs';
 
 export interface ClientHandlers {
     onStatus(status: ClientStatus): void;
-    // Preferences show no readings.
     onAccountChanged?(accountId: string, snapshot: ProviderSnapshot, runtime: ProviderRuntimeState): void;
     onAccountsChanged(accounts: ProviderInstance[]): void;
     onSettingsChanged(settings: Settings): void;
-    // Only the Shell shows alerts.
     onAlert?(alert: Alert): void;
 }
 
-// A failure that the service reported: `code` is the error name without its prefix, for example
-// InvalidArgs, ShuttingDown, KeyringUnavailable or Internal (see interface.xml).
 export class ServiceCallError extends Error {
     constructor(readonly code: string, message: string) {
         super(message);
@@ -49,7 +41,6 @@ export class ServiceCallError extends Error {
 function callError(error: unknown): unknown {
     if (!(error instanceof GLib.Error) || !Gio.DBusError.is_remote_error(error))
         return error;
-    // The name is read first: stripping removes it from the message.
     const name = Gio.DBusError.get_remote_error(error) ?? '';
     const code = name.startsWith(ERROR_PREFIX) ? name.slice(ERROR_PREFIX.length) : name;
     Gio.DBusError.strip_remote_error(error);
@@ -74,18 +65,14 @@ export class ServiceClient {
     status: ClientStatus = 'connecting';
     state: ServiceState | null = null;
 
-    // The interface text is a constant, so it is parsed once and not at every retry.
     private readonly _info = Gio.DBusNodeInfo.new_for_xml(INTERFACE_XML).lookup_interface(INTERFACE_NAME)!;
     private _proxy: Gio.DBusProxy | null = null;
     private _signalId: number | null = null;
     private _ownerId: number | null = null;
     private _retryId: number | null = null;
-    // The failed tries since the last connection.
     private _failures = 0;
-    // The proxy that Hello was sent on; it is told Goodbye when it is dropped.
     private _greeted: Gio.DBusProxy | null = null;
 
-    // The owner's one cancellable goes to every call; the owner cancels it before destroy().
     constructor(
         private readonly _kind: ClientKind,
         private readonly _handlers: ClientHandlers,
@@ -93,9 +80,6 @@ export class ServiceClient {
         private readonly _cancellable: Gio.Cancellable
     ) {}
 
-    // Reaches the service, starting it if needed. A failure of the connection or of the service's
-    // answer is a status and the client tries again after 15 seconds, then less often, until it is
-    // connected; a bug rejects.
     async connect(): Promise<void> {
         if (this._cancellable.is_cancelled())
             return;
@@ -106,7 +90,6 @@ export class ServiceClient {
             if (this._cancellable.is_cancelled())
                 return;
             this._proxy = proxy;
-            // The service registers the sender when it receives Hello, whether or not the reply is accepted.
             this._greeted = proxy;
             const state = parseState(await this._invoke('Hello', new GLib.Variant('(s)', [this._kind])));
             if (this._cancellable.is_cancelled())
@@ -120,7 +103,6 @@ export class ServiceClient {
                 try {
                     this._onSignal(name, parameters.deepUnpack<string[]>());
                 } catch (error) {
-                    // A payload that does not parse is a fault of the service; the last state stays.
                     if (!(error instanceof ServiceSchemaError))
                         throw error;
                     this._logger.warn(`The service sent a malformed ${name} signal`, error);
@@ -135,11 +117,9 @@ export class ServiceClient {
         } catch (error) {
             if (isCancellation(error) || this._cancellable.is_cancelled())
                 return;
-            // Only failures of the connection or of the service's answer are a status; the rest is a bug.
             if (!(error instanceof GLib.Error || error instanceof ServiceCallError || error instanceof ServiceSchemaError))
                 throw error;
             if (error instanceof ServiceCallError && error.code === 'ShuttingDown' && this._failures === 0) {
-                // Still connecting: the card would only flash.
                 this._failures++;
                 this._dropProxy();
                 this._scheduleRetry(SHUTTING_DOWN_RETRY_SECONDS);
@@ -149,7 +129,6 @@ export class ServiceClient {
         }
     }
 
-    // Tries now instead of waiting for the next step.
     retry(): void {
         if (this.status === 'connected' || this.status === 'connecting')
             return;
@@ -157,10 +136,7 @@ export class ServiceClient {
     }
 
     destroy(): void {
-        if (this._retryId !== null) {
-            GLib.Source.remove(this._retryId);
-            this._retryId = null;
-        }
+        this._clearRetry();
         this._dropProxy();
         this.state = null;
     }
@@ -173,7 +149,6 @@ export class ServiceClient {
         await this._invoke('RefreshAll');
     }
 
-    // The service sends no signal for a pause, so the state follows the reply.
     async setPaused(paused: boolean): Promise<void> {
         await this._invoke('SetPaused', new GLib.Variant('(b)', [paused]));
         if (this.state !== null && !this._cancellable.is_cancelled())
@@ -184,8 +159,6 @@ export class ServiceClient {
         return parseImportResult(await this._invoke('ImportAccounts', new GLib.Variant('(s)', [JSON.stringify(legacy)])));
     }
 
-    // Either the new ids, or the validation errors of each entry that was refused. A draft with a pasted
-    // key fails with KeyringUnavailable when the keyring does not store it, and then nothing is added.
     async addAccounts(accounts: AccountDraft[]): Promise<{ids: string[]; errors: Record<string, Record<string, string>>}> {
         const pasted = accounts.some(account => account.apiKey !== undefined);
         const result = await this._json('AddAccounts', accounts, pasted ? NO_TIMEOUT : CALL_TIMEOUT_MS);
@@ -211,7 +184,6 @@ export class ServiceClient {
         return (await this._json('ValidateAccount', draft))['errors'] as Record<string, string>;
     }
 
-    // An empty app means every app.
     async discover(app: string): Promise<Candidate[]> {
         return parseResult(await this._invoke('Discover', new GLib.Variant('(s)', [app])))['candidates'] as Candidate[];
     }
@@ -249,21 +221,17 @@ export class ServiceClient {
         return this._invoke(method, new GLib.Variant('(s)', [JSON.stringify(payload)]), timeout).then(parseResult);
     }
 
-    // Every method call: the reply is the one string of the method, or '' for a method that returns nothing.
     private async _invoke(method: string, parameters: GLib.Variant | null = null, timeout = CALL_TIMEOUT_MS): Promise<string> {
-        const reply = await this._call(method, parameters, timeout);
-        return reply.deepUnpack<[string]>()[0] ?? '';
-    }
-
-    private async _call(method: string, parameters: GLib.Variant | null, timeout = CALL_TIMEOUT_MS): Promise<GLib.Variant> {
         const proxy = this._proxy;
         if (proxy === null)
             throw new Error('The service client is not connected');
+        let reply: GLib.Variant;
         try {
-            return await proxy.call(method, parameters, Gio.DBusCallFlags.NONE, timeout, this._cancellable);
+            reply = await proxy.call(method, parameters, Gio.DBusCallFlags.NONE, timeout, this._cancellable);
         } catch (error) {
             throw callError(error);
         }
+        return reply.deepUnpack<[string]>()[0] ?? '';
     }
 
     private _onSignal(name: string, args: string[]): void {
@@ -337,9 +305,6 @@ export class ServiceClient {
 
     private _dropProxy(): void {
         if (this._greeted !== null) {
-            // Without a callback, so nothing can run after destroy(), and without the cancellable: at
-            // destroy() the owner has cancelled it, and the call would not be sent. A client that shares
-            // the Shell's bus connection never has its name vanish, so the service learns of the departure here.
             this._greeted.call('Goodbye', null, Gio.DBusCallFlags.NO_AUTO_START, -1, null, null);
             this._greeted = null;
         }

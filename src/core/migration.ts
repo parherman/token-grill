@@ -2,7 +2,6 @@ import type Gio from 'gi://Gio';
 
 import type {ImportResult, ServiceState} from './types.js';
 
-// The 0.4 GSettings values that the service takes over once, under the names its ImportAccounts reads.
 interface LegacySettings {
     providerInstancesJson: string;
     configurationVersion: number;
@@ -39,9 +38,6 @@ function hasLegacyAccounts(settings: LegacySettingsSource): boolean {
     return settings.get_string(ACCOUNTS_KEY).trim() !== NO_ACCOUNTS;
 }
 
-// Preferences hand the 0.4 accounts over but never empty the key. After an update, the 0.4 Shell
-// runs until the next login, and it deletes the stored totals, read offsets, balances and readings
-// of every account that leaves the key.
 export async function importOnce(settings: LegacySettingsSource, client: ImportingClient): Promise<void> {
     const state = client.state;
     if (state === null || state.accounts.length > 0 || !hasLegacyAccounts(settings))
@@ -49,10 +45,6 @@ export async function importOnce(settings: LegacySettingsSource, client: Importi
     await client.importAccounts(legacySettings(settings));
 }
 
-// The Shell that runs this is the new version, so no 0.4 Shell reads the key any more. The key is
-// emptied only after the service holds its values, so a failed import is tried again at the next
-// connection. A refused import keeps the key: the service has other accounts, or it imported other
-// 0.4 values before, and the key may then be the only copy of accounts added in 0.4 after a downgrade.
 export async function migrateOnce(
     settings: LegacySettingsSource, client: ImportingClient, cancellable: Pick<Gio.Cancellable, 'is_cancelled'>
 ): Promise<void> {

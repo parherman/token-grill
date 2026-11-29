@@ -6,7 +6,6 @@ export type ClientStatus = 'connecting' | 'missing' | 'too-old' | 'not-respondin
 
 const SERVICE_UNKNOWN = 'org.freedesktop.DBus.Error.ServiceUnknown';
 
-// A payload that is not JSON of the shape and schema this client reads: the client cannot use what the service sent.
 export class ServiceSchemaError extends Error {
     constructor(message: string) {
         super(message);
@@ -14,8 +13,6 @@ export class ServiceSchemaError extends Error {
     }
 }
 
-// What a failed first call says about the service. A remote error carries its D-Bus name as `code`
-// (ServiceCallError); the name is read before the message is stripped of it.
 export function statusForError(error: unknown): ClientStatus {
     if (error instanceof ServiceSchemaError)
         return 'too-old';
@@ -68,7 +65,6 @@ export function parseResult(text: string): Record<string, unknown> {
     return parseObject(text, 'service result');
 }
 
-// Only an explicit "not refused" lets the caller drop its own copy of the values.
 export function parseImportResult(text: string): ImportResult {
     const result = parseResult(text);
     const imported = result['imported'];

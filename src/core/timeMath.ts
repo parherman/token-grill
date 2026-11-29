@@ -22,13 +22,20 @@ export function durationUntil(targetAt: number | null, now = Date.now()): Durati
     };
 }
 
-// GNOME Shell's formatTime() uses %l, and GLib pads a one-digit hour with a
-// figure space, which leaves a wide gap inside a sentence.
 export function tidyClock(text: string): string {
     return text.trim().replace(/\s{2,}/g, ' ');
 }
 
-// `compact` drops the minutes once a duration reaches whole days.
+export function resetText(tr: Translator, resetAt: number | null, now: number): string {
+    const {_} = tr;
+    const parts = durationUntil(resetAt, now);
+    if (!parts)
+        return _('Reset time unknown');
+    if (parts.expired || parts.totalMinutes < 1)
+        return _('Resets now');
+    return formatText(_('Resets in %s'), formatDuration(tr, parts, true));
+}
+
 export function formatDuration(tr: Translator, parts: DurationParts, compact = false): string {
     const {_} = tr;
     if (parts.totalMinutes < 1)

@@ -7,16 +7,13 @@ import {gettext as _, ngettext} from 'resource:///org/gnome/Shell/Extensions/js/
 import {formatText} from '../core/i18n.js';
 import {CandidateList} from './candidateList.js';
 import type {PrefsContext} from './context.js';
-import {presentAddError} from './widgets.js';
+import {addAccounts} from './widgets.js';
 
-// Ticked accounts are added and shown in the top bar. Unticked ones are not
-// added, so a found sign-in never becomes an account without the user's choice.
 export class DiscoverDialog extends Adw.Dialog {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillDiscoverDialog'}, this);
     }
 
-    // Replies that arrive after the dialog is closed are dropped.
     private readonly _cancellable = new Gio.Cancellable();
 
     constructor(context: PrefsContext) {
@@ -37,10 +34,9 @@ export class DiscoverDialog extends Adw.Dialog {
         this.set_child(toolbar);
 
         const cancellable = this._cancellable;
-        // An empty app asks for every app at once.
         context.request(client => client.discover(''), {
             done: candidates => {
-                const list = new CandidateList(candidates, context.accounts, context.extensionPath, _('Ticked accounts are added and shown in the top bar'));
+                const list = new CandidateList(candidates, context.accounts, context.extensionPath, _('Checked accounts are added and shown in the top bar'));
                 if (!list.addable) {
                     stack.add_named(new Adw.StatusPage({
                         title: _('No New Accounts Found'),
@@ -55,25 +51,7 @@ export class DiscoverDialog extends Adw.Dialog {
                 }
                 list.group.title = formatText(ngettext('Found %d New Account', 'Found %d New Accounts', list.addable), list.addable);
                 done.visible = true;
-                // The page shows the new accounts when the service announces them.
-                done.connect('clicked', () => {
-                    done.sensitive = false;
-                    context.request(client => client.addAccounts(list.selected()), {
-                        done: ({errors}) => {
-                            if (!Object.keys(errors).length) {
-                                this.close();
-                                return;
-                            }
-                            done.sensitive = true;
-                            presentAddError(this, errors);
-                        },
-                        failed: () => {
-                            done.sensitive = true;
-                            presentAddError(this, null);
-                        },
-                        cancellable,
-                    });
-                });
+                done.connect('clicked', () => addAccounts(this, context, list.selected(), done, cancellable));
                 const page = new Adw.PreferencesPage();
                 page.add(list.group);
                 stack.add_named(page, 'found');

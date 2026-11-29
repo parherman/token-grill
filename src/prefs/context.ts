@@ -8,18 +8,14 @@ import type {ProviderInstance, Settings, SnapshotWindow} from '../core/types.js'
 
 type Change = 'status' | 'accounts' | 'settings';
 type PrefsLogger = Pick<Console, 'warn' | 'error'>;
-// A call that the service refused or could not answer.
 type CallFailure = ServiceCallError | GLib.Error;
 
 interface Reply<T> {
     done?: (value: T) => void;
     failed?: (error: CallFailure) => void;
-    // A narrower scope than the window, such as one rendering of a page.
     cancellable?: Gio.Cancellable;
 }
 
-// What the pages and dialogs of one Preferences window share: its service client, its one
-// cancellable (which the client uses for every call) and the changes that the service announces.
 export class PrefsContext implements ClientHandlers {
     readonly client: ServiceClient;
     readonly cancellable = new Gio.Cancellable();
@@ -42,12 +38,10 @@ export class PrefsContext implements ClientHandlers {
         return this.client.state?.settings ?? null;
     }
 
-    // An account has no snapshot until its first reading.
     windows(accountId: string): SnapshotWindow[] {
         return this.client.state?.snapshots[accountId]?.windows ?? [];
     }
 
-    // The returned function stops the listener.
     watch(change: Change, listener: () => void): () => void {
         const listeners = this._listeners.get(change) ?? new Set();
         listeners.add(listener);
@@ -55,8 +49,6 @@ export class PrefsContext implements ClientHandlers {
         return () => listeners.delete(listener);
     }
 
-    // The reply is dropped once the window or the given scope is gone. A refused call or a lost
-    // connection is expected now and then, and the banner shows a lost service; anything else is a bug.
     request<T>(work: (client: ServiceClient) => Promise<T>, {done, failed, cancellable = this.cancellable}: Reply<T> = {}): void {
         if (this.client.status !== 'connected' || cancellable.is_cancelled())
             return;
@@ -83,7 +75,6 @@ export class PrefsContext implements ClientHandlers {
 
     onStatus(): void {
         this._emit('status');
-        // Signals sent while the service was away are lost, so the pages start again from its state.
         if (this.client.status === 'connected') {
             this._emit('accounts');
             this._emit('settings');

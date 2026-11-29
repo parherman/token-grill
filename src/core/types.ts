@@ -1,8 +1,6 @@
 export type ProviderKind = 'codex' | 'claude' | 'kiro' | 'antigravity' | 'copilot' | 'opencode-go' | 'deepseek' | 'kimi' | 'cursor';
 export type AccentColor = 'blue' | 'teal' | 'green' | 'yellow' | 'orange' | 'red' | 'pink' | 'purple' | 'slate';
-// A palette name, or a colour the user picked as #rrggbb.
 export type AccentValue = AccentColor | `#${string}`;
-// The app whose sign-in an account reads.
 export type AccountApp = 'codex-cli' | 'claude-code' | 'kiro-cli' | 'antigravity' | 'opencode' | 'github-cli' | 'copilot-cli' | 'keyring' | 'claude-settings' | 'kimi-cli' | 'cursor' | 'cursor-agent';
 export type PanelPercentageMode = 'remaining' | 'used';
 export type PanelDisplayStyle = 'text' | 'ring' | 'bar';
@@ -30,7 +28,6 @@ type Recovery = 'retry' | 'reauthenticate' | 'edit-provider' | 'none';
 export type PaceLevel = 'high' | 'on-track' | 'low';
 type AlertKind = 'milestone' | 'low-balance' | 'test';
 
-// What the service reports for a failure; messageId names the text in the service's catalog.
 export interface ErrorInfo {
     code: ProviderErrorCode;
     messageId: string;
@@ -43,7 +40,6 @@ export interface PaceState {
     runsOutAt: number | null;
 }
 
-// What the top bar shows for an account: the most pressing limit, or the ticked ones.
 export interface TopBarSelection {
     automatic: boolean;
     limits: string[];
@@ -70,26 +66,20 @@ export interface ProviderInstance {
     localHistoryEnabled: boolean;
     topBar: TopBarSelection;
     lowBalance: number | null;
-    // Whether the popup and the top bar show how fast the limits are used.
     showPace: boolean;
     renewSignIn: boolean;
 }
 
-// A new account as Preferences send it to the service, which fills in the rest as 0.4.1 newProvider() did.
-// A DeepSeek account that keeps its key in the keyring carries the pasted key, which the service stores first.
 export type AccountDraft = Pick<ProviderInstance, 'kind' | 'app' | 'accountHome' | 'displayName'> & {apiKey?: string};
 
 type CandidateStatus = 'ready' | 'already-added' | 'nothing-to-track' | 'uses-other-app';
 
-// An account that could be added from an app, as the service's Discover finds it.
 export interface Candidate {
-    // Null for an OpenCode key that reaches no service Token Grill tracks.
     kind: ProviderKind | null;
     app: AccountApp;
     accountHome: string;
     label: string;
     status: CandidateStatus;
-    // The id of an account already added on the same plan.
     duplicateOf: string | null;
 }
 
@@ -101,14 +91,11 @@ export interface UsageWindow {
     limit: number | null;
     percent: number | null;
     resetAt: number | null;
-    // The length of the window when the service reports it; usage pace needs it.
     durationSeconds: number | null;
     unit: 'credits' | null;
 }
 
-// A window of a snapshot, as the service sends it in the popup order.
 export interface SnapshotWindow extends UsageWindow {
-    // The name of the limit in the top-bar selection.
     key: string;
     pace: PaceState | null;
 }
@@ -119,7 +106,6 @@ export interface HistoryMetrics {
     state: HistoryState;
     todayTokens: number;
     monthTokens: number;
-    // null when no model in the period has a known price.
     monthCost: number | null;
 }
 
@@ -162,12 +148,9 @@ export interface ProviderSnapshot {
     quotaFetchedAt: number | null;
     localHistoryUpdatedAt: number | null;
     resetCredits: LimitResetCreditSummary | null;
-    // The account pace of the shown limits.
     pace: PaceState | null;
-    // The keys of the limits the top bar shows, with Pick Automatically resolved.
     shownLimits: string[];
     history: HistoryMetrics;
-    // Whether the CLI signs this account in without a variable that points it at the account home.
     homeIsDefault: boolean;
 }
 
@@ -196,7 +179,6 @@ export interface ServiceState {
     runtime: Record<string, ProviderRuntimeState>;
 }
 
-// The reply of ImportAccounts. `refused` is true when the service neither took the values nor holds them.
 export interface ImportResult {
     imported: number;
     refused: boolean;

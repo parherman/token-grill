@@ -1,5 +1,3 @@
-// One top-bar entry per service: its icon, then each shown account's limits as
-// nested rings, thin bars or numbers, marked with the account's accent colour.
 import type Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
@@ -11,10 +9,9 @@ import {formatText} from '../core/i18n.js';
 import {providerMetadata} from '../core/providerMetadata.js';
 import type {TopBarAccount, TopBarGroup} from '../core/topBar.js';
 import type {PaceLevel, PanelDisplayStyle, PanelPercentageMode, UsageWindow} from '../core/types.js';
-import {accentDot, paceIcon, providerIcon} from './accountChip.js';
+import {accentDot, attentionIcon, paceIcon, providerIcon} from './accountChip.js';
 import {TRANSLATOR} from './translator.js';
 
-// Ring radius and stroke width per number of nested limits, on a 19 px canvas.
 const RINGS: Record<number, [number, number][]> = {
     1: [[7, 2.3]],
     2: [[7.6, 2], [4.3, 2]],
@@ -28,7 +25,6 @@ const GAP = 2;
 const DOT_SIZE = 5;
 const TRACK_ALPHA = 0.25;
 
-// The pace icon is only visible, so its meaning is spoken too.
 const PACE_NAMES: Record<PaceLevel, () => string> = {
     high: () => _('using it fast'),
     'on-track': () => _('on pace'),
@@ -37,14 +33,11 @@ const PACE_NAMES: Record<PaceLevel, () => string> = {
 
 type Rgb = [number, number, number];
 
-// The normal meter colour is the text colour of the panel.
 function meterRgb(area: St.DrawingArea): Rgb {
     const color = area.get_theme_node().get_foreground_color();
     return [color.red / 255, color.green / 255, color.blue / 255];
 }
 
-// Danger colours come from the stylesheet so they follow the panel's light or dark set.
-// The track takes the same colour: the remaining share of a nearly exhausted limit is too small to carry it alone.
 function fillRgb(area: St.DrawingArea, window: UsageWindow): Rgb {
     const pressure = pressureClass(window);
     if (pressure === 'neutral')
@@ -72,9 +65,6 @@ function drawingArea(width: number, height: number, draw: (area: St.DrawingArea,
     return area;
 }
 
-// Outer to inner follows the popup's order. The dot sits in the middle while it
-// fits, else beside the rings: below them, it made the reading taller than the
-// panel's other items.
 function ringStack(account: TopBarAccount, mode: PanelPercentageMode): St.DrawingArea {
     const geometry = RINGS[account.limits.length] ?? RINGS[1]!;
     const dotBeside = account.limits.length > 2;
@@ -109,7 +99,6 @@ function roundedBar(cr: Cairo.Context, x: number, y: number, width: number, heig
     cr.closePath();
 }
 
-// The dot sits beside the bars, as beside three rings.
 function barStack(account: TopBarAccount, mode: PanelPercentageMode): St.DrawingArea {
     const count = Math.max(1, account.limits.length);
     const offset = DOT_SIZE + GAP;
@@ -134,17 +123,8 @@ function barStack(account: TopBarAccount, mode: PanelPercentageMode): St.Drawing
     });
 }
 
-function dot(account: TopBarAccount): St.DrawingArea {
-    return accentDot(account, DOT_SIZE);
-}
-
-function attention(): St.Icon {
-    return new St.Icon({icon_name: 'dialog-warning-symbolic', icon_size: 14, y_align: Clutter.ActorAlign.CENTER});
-}
-
 function numbers(account: TopBarAccount, mode: PanelPercentageMode): St.Label {
     const values = account.limits.map(window => Math.round((displayPercent(window, mode) ?? 0) * 100));
-    // Translators: compact top-bar reading; %s is one or more numbers joined by "/".
     const text = formatText(_('%s%%'), values.join('/'));
     const pressures = account.limits.map(pressureClass);
     const label = new St.Label({text, style_class: 'tokengrill-panel-value', y_align: Clutter.ActorAlign.CENTER});
@@ -158,41 +138,36 @@ function numbers(account: TopBarAccount, mode: PanelPercentageMode): St.Label {
 function accountReading(extensionPath: string, account: TopBarAccount, style: PanelDisplayStyle, mode: PanelPercentageMode): St.Widget {
     const box = new St.BoxLayout({style_class: 'tokengrill-panel-account', y_align: Clutter.ActorAlign.CENTER});
     if (account.limits.length) {
-        box.add_child(style === 'text' ? dot(account) : drawnReading(account, style, mode));
+        box.add_child(style === 'text' ? accentDot(account, DOT_SIZE) : drawnReading(account, style, mode));
         if (style === 'text')
             box.add_child(numbers(account, mode));
         if (account.pace)
             box.add_child(paceIcon(extensionPath, account.pace, 14));
         if (account.low)
-            box.add_child(attention());
+            box.add_child(attentionIcon(14));
     } else if (account.balance) {
-        box.add_child(dot(account));
+        box.add_child(accentDot(account, DOT_SIZE));
         box.add_child(new St.Label({text: formatMoney(account.balance, 0), style_class: 'tokengrill-panel-value', y_align: Clutter.ActorAlign.CENTER}));
         if (account.low)
-            box.add_child(attention());
+            box.add_child(attentionIcon(14));
     } else if (account.missing) {
-        box.add_child(dot(account));
-        box.add_child(attention());
+        box.add_child(accentDot(account, DOT_SIZE));
+        box.add_child(attentionIcon(14));
     }
     return box;
 }
 
-// More than three nested rings would be too thin to read, so such an account uses bars.
 function drawnReading(account: TopBarAccount, style: PanelDisplayStyle, mode: PanelPercentageMode): St.DrawingArea {
     return style === 'ring' && account.limits.length <= MAX_RINGS ? ringStack(account, mode) : barStack(account, mode);
 }
 
 function accountDescription(account: TopBarAccount, mode: PanelPercentageMode): string {
-    // The warning icon is only visible, so the low state is also spoken.
     const low = account.low ? [_('balance low')] : [];
     if (account.balance && !account.limits.length)
-        // Translators: screen reader text; the account name, then the balance left.
         return [formatText(_('%s, %s left'), account.name, formatMoney(account.balance, 2)), ...low].join(', ');
     if (account.missing)
-        // Translators: screen reader text; %s is the account name.
         return formatText(_('%s, no reading yet'), account.name);
     const limits = account.limits.map(window => {
-        // Translators: a limit name and its reading, such as "Weekly 40% left".
         const reading = formatText(_('%s %s'), limitName(TRANSLATOR, window), displayLabel(TRANSLATOR, window, mode));
         const pressure = pressureClass(window);
         if (pressure === 'critical')

@@ -19,7 +19,6 @@ import {accentName, markField, presentKeyError, setAccessibleLabel} from './widg
 
 type PathField = 'accountHome' | 'authFileOverride' | 'sessionsDirectoryOverride';
 
-// App names are product names and stay as they are.
 const APP_NAMES: Record<AccountApp, string> = {
     'codex-cli': 'Codex CLI',
     'claude-code': 'Claude Code',
@@ -35,10 +34,8 @@ const APP_NAMES: Record<AccountApp, string> = {
     'cursor-agent': 'Cursor CLI',
 };
 
-// Apps whose sign-in is a file in the account home, so the home and file can be changed.
 const FILE_APPS: AccountApp[] = ['codex-cli', 'claude-code', 'kiro-cli', 'antigravity', 'github-cli', 'claude-settings', 'kimi-cli', 'cursor', 'cursor-agent'];
 
-// What the service starts for an expired sign-in of this account, when the switch is on.
 function renewalSubtitle(kind: ProviderKind): string {
     if (kind === 'claude')
         return _('When the sign-in has expired, the service runs claude auth status so Claude Code renews it');
@@ -60,15 +57,12 @@ function rgbaFromHex(hex: string): Gdk.RGBA {
     return rgba;
 }
 
-// One account: what users change often first, rare options folded away.
-// Changes apply at once, like GNOME Settings.
 export class AccountPage extends Adw.NavigationPage {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillAccountPage'}, this);
     }
 
     private readonly _context: PrefsContext;
-    // Replies that arrive after the page is closed are dropped.
     private readonly _cancellable = new Gio.Cancellable();
     private readonly _swatches = new Map<AccentColor, Gtk.ToggleButton>();
     private readonly _custom: Gtk.ColorDialogButton;
@@ -103,11 +97,9 @@ export class AccountPage extends Adw.NavigationPage {
         setAccessibleLabel(this._custom, _('Custom Color'));
 
         main.add(this._signedInRow());
-        // Limit labels from the service and paths are text, not Pango markup.
         this._topBar = new Adw.ActionRow({title: _('Top Bar'), subtitle: this._topBarText(), use_markup: false});
         main.add(this._topBar);
 
-        // Kept near the top so that the switch is visible without scrolling.
         if (metadata.localHistorySupported && provider.app === metadata.apps[0]) {
             const history = new Adw.SwitchRow({
                 title: _('Local History'),
@@ -132,7 +124,6 @@ export class AccountPage extends Adw.NavigationPage {
                 subtitle: renewalSubtitle(provider.kind),
                 active: provider.renewSignIn,
             });
-            // The popup changes the same switch; following it here must not send the value back.
             renew.connect('notify::active', () => {
                 if (renew.active !== this._provider.renewSignIn)
                     this._apply({renewSignIn: renew.active});
@@ -163,7 +154,6 @@ export class AccountPage extends Adw.NavigationPage {
         this._unwatch = null;
     }
 
-    // The popup can change the top-bar choice and the renewal switch while this page is open.
     private _onStoredChanged(): void {
         const stored = this._context.accounts.find(item => item.id === this._provider.id);
         if (!stored)
@@ -175,13 +165,10 @@ export class AccountPage extends Adw.NavigationPage {
     }
 
     private _topBarText(): string {
-        // Translators: the account's top-bar choice, then a hint.
         const summary = topBarSummary(TRANSLATOR, this._provider.topBar, this._context.windows(this._provider.id));
         return formatText(_('%s - Change this in the popup'), summary);
     }
 
-    // Only the changed fields go to the service, so a top-bar choice made in the popup meanwhile stays.
-    // The service checks the change again; a refused field is marked on its row.
     private _apply(change: Partial<ProviderInstance>, row: Adw.EntryRow | null = null, field: PathField | 'displayName' | null = null): void {
         this._provider = {...this._provider, ...change};
         this._context.request(client => client.updateAccount({id: this._provider.id, ...change}), {
@@ -237,7 +224,6 @@ export class AccountPage extends Adw.NavigationPage {
             this._apply({accent});
         for (const [color, button] of this._swatches)
             button.active = color === accent;
-        // Stored first, so the custom button's handler sees this colour as current and ignores the echo.
         this._custom.rgba = rgbaFromHex(accentHex(accent));
     }
 
@@ -245,7 +231,6 @@ export class AccountPage extends Adw.NavigationPage {
         const provider = this._provider;
         const where = FILE_APPS.includes(provider.app) && provider.accountHome ? displayPath(provider.accountHome) : null;
         const app = APP_NAMES[provider.app];
-        // Translators: an app name, then where its sign-in is read.
         const source = where ? formatText(_('%s - %s'), app, where) : app;
         const row = new Adw.ActionRow({title: _('Signed In With'), subtitle: source, use_markup: false});
         this._context.request(client => client.credentialState(provider.id), {
@@ -294,8 +279,6 @@ export class AccountPage extends Adw.NavigationPage {
         return more;
     }
 
-    // Paths apply when confirmed, and only when valid. The service checks the path as typed, and
-    // saves a valid one expanded.
     private _pathRow(title: string, value: string, field: PathField): Adw.EntryRow {
         const row = new Adw.EntryRow({title, text: value, show_apply_button: true});
         row.connect('apply', () => {
@@ -334,7 +317,6 @@ export class AccountPage extends Adw.NavigationPage {
     private _removal(): Adw.PreferencesGroup {
         const group = new Adw.PreferencesGroup({description: _('Credentials, sessions and files of the app are never changed')});
         const remove = new Adw.ButtonRow({title: _('Remove Account'), start_icon_name: 'user-trash-symbolic'});
-        // The css_classes property would replace the classes the row sets on itself.
         remove.add_css_class('destructive-action');
         remove.connect('activated', () => this._confirmRemove());
         group.add(remove);
@@ -355,7 +337,6 @@ export class AccountPage extends Adw.NavigationPage {
         alert.connect('response', (_alert, response) => {
             if (response !== 'remove')
                 return;
-            // The service also removes a pasted key from the keyring.
             this._context.request(client => client.removeAccount(this._provider.id, this._provider.app === 'keyring'), {
                 done: () => this._context.window.pop_subpage(),
                 cancellable: this._cancellable,

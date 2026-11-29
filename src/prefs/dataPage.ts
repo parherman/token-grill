@@ -12,7 +12,6 @@ import {isDismissal} from './widgets.js';
 Gio._promisify(Gtk.FileDialog.prototype, 'save', 'save_finish');
 Gio._promisify(Gio.File.prototype, 'replace_contents_async', 'replace_contents_finish');
 
-// The folder of the service's files in the XDG data and state directories.
 const APP_DIRECTORY = 'token-grill';
 
 export class DataPage extends Adw.PreferencesPage {
@@ -30,19 +29,11 @@ export class DataPage extends Adw.PreferencesPage {
             title: _('Local Data'),
             description: _('Only compact aggregates and checkpoints are stored; logs of the services are never modified'),
         });
-        // A folder name is text, not Pango markup.
-        group.add(new Adw.ActionRow({
-            use_markup: false,
-            title: _('Usage History'),
-            subtitle: displayPath(GLib.build_filenamev([GLib.get_user_data_dir(), APP_DIRECTORY, 'history-v1.json'])),
-            subtitle_selectable: true,
-        }));
-        group.add(new Adw.ActionRow({
-            use_markup: false,
-            title: _('Parser Checkpoints'),
-            subtitle: displayPath(GLib.build_filenamev([GLib.get_user_state_dir(), APP_DIRECTORY, 'checkpoints-v1.json'])),
-            subtitle_selectable: true,
-        }));
+        const pathRow = (title: string, folder: string, file: string) => new Adw.ActionRow({
+            use_markup: false, title, subtitle: displayPath(GLib.build_filenamev([folder, APP_DIRECTORY, file])), subtitle_selectable: true,
+        });
+        group.add(pathRow(_('Usage History'), GLib.get_user_data_dir(), 'history-v1.json'));
+        group.add(pathRow(_('Parser Checkpoints'), GLib.get_user_state_dir(), 'checkpoints-v1.json'));
         this.add(group);
 
         const diagnostics = new Adw.PreferencesGroup({
@@ -50,7 +41,6 @@ export class DataPage extends Adw.PreferencesPage {
             description: _('Recent refresh steps for a bug report, without tokens, keys, e-mail addresses, account names or your home folder; responses keep only their field names and types'),
         });
         const save = new Adw.ButtonRow({title: _('Save Diagnostics Report...'), start_icon_name: 'document-save-symbolic'});
-        // The service redacts the report before it sends it.
         save.connect('activated', () => context.request(client => client.diagnosticsReport(), {
             done: report => this._saveReport(report),
             failed: () => this._toast(_('The report could not be saved')),

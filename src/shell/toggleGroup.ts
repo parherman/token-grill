@@ -1,6 +1,3 @@
-// An St version of libadwaita's AdwToggleGroup (GTK widgets cannot run inside
-// GNOME Shell).  The look lives in stylesheet.css; PopupMenu's focus navigation
-// already moves between segments with the arrow keys.
 import Atk from 'gi://Atk';
 import type Clutter from 'gi://Clutter';
 import St from 'gi://St';
@@ -18,7 +15,6 @@ export interface ToggleSegment {
     button: St.Button;
 }
 
-// The flat variant is the secondary level, so only one level reads as the primary choice.
 export function createToggleGroup(items: ToggleItem[], flat: boolean): {group: St.BoxLayout; segments: ToggleSegment[]} {
     const group = new St.BoxLayout({
         style_class: flat ? 'tokengrill-flat-toggle-group' : 'tokengrill-toggle-group',

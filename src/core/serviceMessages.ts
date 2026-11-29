@@ -1,13 +1,9 @@
-// The service names each failure by a message id with parameters and sends no text, so the
-// sentence is translated here and follows the user's language. The msgids are the earlier ones,
-// so the existing translations still apply.
 import {formatText, type Translator} from './i18n.js';
 import type {ClientStatus} from './serviceState.js';
 import type {ErrorInfo, ProviderErrorCode} from './types.js';
 
 interface ServiceMessage {
     text: (tr: Translator) => string;
-    // The names of the parameters, in the order of the placeholders.
     params?: readonly string[];
 }
 
@@ -67,7 +63,6 @@ const MESSAGES: Readonly<Record<string, ServiceMessage>> = {
     'opencode.copilot-missing': {text: ({_}) => _('OpenCode is not signed in to GitHub Copilot.')},
 };
 
-// The text for a message id this extension does not know: a newer service may add ids.
 function codeMessage({_}: Translator, code: ProviderErrorCode): string {
     const texts: Record<ProviderErrorCode, string> = {
         'auth-missing': _('The account is not signed in.'),
@@ -104,15 +99,11 @@ export interface ServiceCardPart {
     text: string;
 }
 
-// Commands are shell input and stay untranslated; the sentences around them are translated.
 const INSTALL_WITH_PIPX = 'pipx install tokengrill && ~/.local/bin/tokengrill setup';
 const INSTALL_WITH_UV = 'uv tool install tokengrill && ~/.local/bin/tokengrill setup';
 const UPGRADE_WITH_PIPX = 'pipx upgrade tokengrill';
-// dbus-daemon logs an activated service under its bus name; dbus-broker under the name of the program,
-// which `tokengrill setup` makes the tokengrill script.
 const SHOW_THE_LOG = 'journalctl --user -t io.github.sh02sahil.TokenGrill -t tokengrill';
 
-// The card that the popup and Preferences show while the service cannot be used, in reading order.
 export function serviceStatusContent({_}: Translator, failure: ServiceFailure): ServiceCardPart[] {
     const cards: Record<ServiceFailure, ServiceCardPart[]> = {
         missing: [

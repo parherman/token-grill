@@ -16,12 +16,9 @@ import {Notifier} from './shell/notifications.js';
 import {openSignIn} from './shell/signIn.js';
 import {TRANSLATOR} from './shell/translator.js';
 
-// Constructed only from TokenGrillExtension.enable(); stop() releases everything it creates.
-// The service reads the accounts and decides the alerts; the runtime shows what it sends.
 export class Runtime implements IndicatorController {
     private readonly _extension: Extension;
     private _settings: Gio.Settings | null;
-    // The one cancellable of this enable(): every service call and every reply check uses it.
     private _cancellable: Gio.Cancellable | null = new Gio.Cancellable();
     private _client: ServiceClient | null;
     private _notifier: Notifier | null;
@@ -53,8 +50,6 @@ export class Runtime implements IndicatorController {
         this._cancellable!.cancel();
         this._cancellable = null;
 
-        // The calls in flight were cancelled above. Sends Goodbye: the Shell's bus connection stays
-        // open, so the service learns of the departure here.
         this._client!.destroy();
         this._client = null;
 
@@ -85,7 +80,6 @@ export class Runtime implements IndicatorController {
         this._settings!.set_string('active-provider-id', providerId);
     }
 
-    // Opening the menu from a service's top-bar entry selects its first shown account.
     selectService(kind: ProviderKind): void {
         const accounts = this._accounts().filter(provider => provider.enabled && provider.kind === kind);
         const target = accounts.find(isShown) ?? accounts[0];
@@ -105,8 +99,6 @@ export class Runtime implements IndicatorController {
         this._request(client => client.updateAccount({id: providerId, renewSignIn: on}));
     }
 
-    // The command comes from the extension's own table; only the account home, one quoted
-    // argument, comes from the account data.
     signIn(providerId: string): void {
         const provider = this._accounts().find(account => account.id === providerId);
         const snapshot = this._client!.state?.snapshots[providerId];
@@ -123,7 +115,6 @@ export class Runtime implements IndicatorController {
         this._request(client => client.setPaused(paused));
     }
 
-    // The client also tries again by itself; the button saves the wait after an install.
     checkService(): void {
         this._client!.retry();
     }
@@ -152,7 +143,6 @@ export class Runtime implements IndicatorController {
             this._notifier!.notify(instance, text);
     }
 
-    // One import at a time: a reconnection while the first call is in flight must not send a second one.
     private _migrate(): void {
         if (this._migration !== null)
             return;
@@ -168,12 +158,9 @@ export class Runtime implements IndicatorController {
             });
     }
 
-    // A popup action goes to the service; the reply arrives as signals. After disable() nothing
-    // runs: the client's calls are cancelled with it.
     private _request(action: (client: ServiceClient) => Promise<unknown>): void {
         const client = this._client!;
         const cancellable = this._cancellable!;
-        // A switch the user moved goes back to what the service last sent.
         if (client.status !== 'connected') {
             this._render();
             return;
@@ -190,7 +177,6 @@ export class Runtime implements IndicatorController {
         });
     }
 
-    // A refused call or a lost connection is expected now and then; anything else is a bug.
     private _logFailure(error: unknown): void {
         const logger = this._extension.getLogger();
         if (error instanceof ServiceCallError || error instanceof GLib.Error)
@@ -205,8 +191,6 @@ export class Runtime implements IndicatorController {
         this._render();
     }
 
-    // The panel has no public way to move a button between its boxes, so the
-    // indicator is rebuilt in the chosen box; its state comes from the service.
     private _placeIndicator(): void {
         this._indicator?.destroy();
         const side = this._settings!.get_string('panel-position') === 'left' ? 'left' : 'right';

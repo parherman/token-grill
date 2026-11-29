@@ -66,7 +66,7 @@ test('the top bar shows the account pace only when the account asks for it', () 
     assert.equal(hidden[0].accounts[0].pace, null);
 });
 
-test('an account with no ticked limit is not in the top bar', () => {
+test('an account with no checked limit is not in the top bar', () => {
     assert.equal(isShown({topBar: {automatic: false, limits: []}}), false);
     assert.equal(isShown({topBar: {automatic: false, limits: ['weekly']}}), true);
     assert.equal(isShown({topBar: auto}), true);

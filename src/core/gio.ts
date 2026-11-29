@@ -1,8 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-// The promise overload of the D-Bus proxy call that both processes use. Patching the
-// prototype creates no objects, so it is safe at module scope.
 Gio._promisify(Gio.DBusProxy.prototype, 'call', 'call_finish');
 
 function isIoError(error: unknown, code: number): boolean {

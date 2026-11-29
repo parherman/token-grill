@@ -19,7 +19,6 @@ interface ToggleRowOptions {
 }
 
 function toggleRow(settings: Gio.Settings, {key, title, subtitle, choices}: ToggleRowOptions): Adw.ActionRow {
-    // Callers pass fixed text; markup stays off as for every row whose text is not a literal here.
     const row = new Adw.ActionRow({title, subtitle, use_markup: false});
     const group = new Adw.ToggleGroup({valign: Gtk.Align.CENTER});
     for (const [name, label] of choices)
@@ -38,7 +37,6 @@ export class GeneralPage extends Adw.PreferencesPage {
     private readonly _shown: Adw.PreferencesGroup;
     private _rows: Adw.ActionRow[] = [];
 
-    // The look stays in GSettings; the accounts and the refresh interval are the service's.
     constructor(settings: Gio.Settings, context: PrefsContext) {
         super({title: _('General'), icon_name: 'preferences-system-symbolic'});
         this._context = context;
@@ -60,8 +58,6 @@ export class GeneralPage extends Adw.PreferencesPage {
             key: 'panel-position',
             title: _('Position'),
             subtitle: _('The side of the top bar that Token Grill sits on'),
-            // Translators: the top bar is mirrored in right-to-left languages, so
-            // these name the start and the end side of the bar.
             choices: [['left', _('Left')], ['right', _('Right')]],
         }));
         this.add(appearance);
@@ -72,7 +68,6 @@ export class GeneralPage extends Adw.PreferencesPage {
         });
         this.add(this._shown);
         this._updateShown();
-        // The popup changes what each account shows in the top bar while this window is open.
         context.watch('accounts', () => this._updateShown());
 
         const updates = new Adw.PreferencesGroup({title: _('Updates')});
@@ -94,15 +89,12 @@ export class GeneralPage extends Adw.PreferencesPage {
         this.add(updates);
     }
 
-    // A read-only summary; choosing what the top bar shows happens only in the popup.
     private _updateShown(): void {
         for (const row of this._rows)
             this._shown.remove(row);
         const shown = this._context.accounts.filter(provider => provider.enabled && isShown(provider));
-        // A name or a limit label from the service is text, not Pango markup.
         this._rows = shown.map(provider => new Adw.ActionRow({
             use_markup: false,
-            // Translators: a service name, then the account name.
             title: formatText(_('%s - %s'), providerMetadata(provider.kind).label, provider.displayName),
             subtitle: topBarSummary(TRANSLATOR, provider.topBar, this._context.windows(provider.id)),
         }));

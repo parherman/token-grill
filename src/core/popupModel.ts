@@ -1,12 +1,10 @@
-// Pure presentation helpers for the top-bar popup. They take a Translator and
-// import no Shell module, so the wording and grouping can be unit-tested.
 import {activeProvider, formatTokenCount} from './display.js';
 import {formatText, type Translator} from './i18n.js';
 import {displayPath} from './paths.js';
 import {providerMetadata} from './providerMetadata.js';
 import {serviceMessage} from './serviceMessages.js';
 import {hasLoginCommand, loginCommand, signInCommand} from './signIn.js';
-import {durationUntil, formatDuration} from './timeMath.js';
+import {durationUntil, formatDuration, resetText} from './timeMath.js';
 import type {HistoryMetrics, ProviderInstance, ProviderKind, ProviderRuntimeState, ProviderSnapshot, UsageWindow} from './types.js';
 
 interface ChooserAccount {
@@ -28,8 +26,6 @@ export interface ChooserGroup {
 
 type SnapshotLookup = Pick<Map<string, Pick<ProviderSnapshot, 'errorInfo'> | null>, 'get'>;
 
-// Drops a leading provider name ("Codex - Work" becomes "Work") so account
-// buttons stay short; names that merely contain the provider are kept.
 function shortAccountName(displayName: string, providerLabel: string): string {
     const escaped = providerLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const match = displayName.match(new RegExp(`^${escaped}\\s*[-:/|]\\s*(.+)$`, 'i'));
@@ -90,11 +86,7 @@ export function windowCaption(tr: Translator, window: Partial<UsageWindow> | nul
             return formatText(_('%s - resets now'), quota);
         return formatText(_('%s - resets in %s'), quota, formatDuration(tr, parts, true));
     }
-    if (!parts)
-        return _('Reset time unknown');
-    if (resetsNow)
-        return _('Resets now');
-    return formatText(_('Resets in %s'), formatDuration(tr, parts, true));
+    return resetText(tr, window.resetAt ?? null, now);
 }
 
 function updatedText(tr: Translator, clockText: string, fetchedAt: number, now: number): string {
@@ -140,7 +132,6 @@ export function refreshStatusText(
     return _('Not refreshed yet');
 }
 
-// One line of local-history figures, or null when the account has none to show.
 export function historySummary(tr: Translator, metrics: HistoryMetrics): string | null {
     const {_} = tr;
     switch (metrics.state) {
@@ -163,8 +154,6 @@ export function historySummary(tr: Translator, metrics: HistoryMetrics): string 
 
 type HintInstance = Pick<ProviderInstance, 'kind' | 'app' | 'accountHome'>;
 
-// Provider messages state the problem; the fix is added here once, per service.
-// A CLI signed in to another home needs the variable that points it there.
 function withSignInHint(tr: Translator, {kind, app, accountHome}: HintInstance, homeIsDefault: boolean, message: string): string {
     const {_} = tr;
     const command = signInCommand({app, accountHome}, homeIsDefault);
@@ -174,7 +163,6 @@ function withSignInHint(tr: Translator, {kind, app, accountHome}: HintInstance, 
         return formatText(_('%s Open OpenCode and sign in again.'), message);
     if (app === 'copilot-cli')
         return formatText(_('%s Run %s and sign in with /login.'), message, loginCommand(app));
-    // The account's own CLI, or the one the service is read from by default.
     const loginApp = [app, providerMetadata(kind).apps[0]].find(hasLoginCommand);
     if (loginApp)
         return formatText(_('%s Run %s.'), message, loginCommand(loginApp));

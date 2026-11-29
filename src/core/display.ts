@@ -65,7 +65,6 @@ export function formatTokenCount(value: number): string {
     return value.toLocaleString();
 }
 
-// A prepaid amount in its own currency, such as "$12.40".
 export function formatMoney(balance: Balance, digits: number): string {
     return new Intl.NumberFormat(undefined, {
         style: 'currency', currency: balance.currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: digits, maximumFractionDigits: digits,

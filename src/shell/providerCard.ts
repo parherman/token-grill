@@ -1,5 +1,3 @@
-// The selected account's details, built from native GNOME Shell menu items so
-// the popup follows the shell theme, accent colour, and light/dark style.
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -29,12 +27,16 @@ import type {
 import {paceGicon, providerMark} from './accountChip.js';
 import {TRANSLATOR} from './translator.js';
 
+const DIMMED_OPACITY = 140;
+const MAX_LIMIT_ROWS = 40;
+const MAX_CREDIT_ROWS = 20;
+
 interface ProviderDetailActions {
-    refresh: (provider: ProviderInstance) => void;
-    toggleLimit: (provider: ProviderInstance, key: string) => void;
-    setAutomatic: (provider: ProviderInstance, on: boolean) => void;
-    setRenewSignIn: (provider: ProviderInstance, on: boolean) => void;
-    signIn: (provider: ProviderInstance) => void;
+    refreshProvider(providerId: string): void;
+    toggleLimit(providerId: string, key: string): void;
+    setAutomatic(providerId: string, on: boolean): void;
+    setRenewSignIn(providerId: string, on: boolean): void;
+    signIn(providerId: string): void;
 }
 
 interface LimitRow {
@@ -54,9 +56,6 @@ function wrappingLabel(styleClass: string, params: Partial<St.Label.ConstructorP
     return actor;
 }
 
-// The opacity of libadwaita's dim-label (0.55).
-const DIMMED_OPACITY = 140;
-
 function clockLabel(timestamp: number): string {
     return tidyClock(formatTime(new Date(timestamp), {timeOnly: true}));
 }
@@ -70,8 +69,6 @@ function countdown(timestamp: number): string {
     return parts ? formatDuration(TRANSLATOR, parts) : '';
 }
 
-// Display-only rows stay reactive (so the theme does not render them as
-// insensitive) but are never activatable, hovered, or focused.
 export class StaticMenuItem extends PopupMenu.PopupBaseMenuItem {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillStaticMenuItem'}, this);
@@ -83,7 +80,6 @@ export class StaticMenuItem extends PopupMenu.PopupBaseMenuItem {
     }
 }
 
-// Account name, plan, refresh status, and a refresh button.
 class IdentityItem extends StaticMenuItem {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillIdentityItem'}, this);
@@ -132,7 +128,6 @@ class IdentityItem extends StaticMenuItem {
     }
 
     setMark(actor: Clutter.Actor): void {
-        // set_child() only removes the old mark, and a mark is built on every update.
         this._markBin.get_child()?.destroy();
         this._markBin.set_child(actor);
     }
@@ -147,7 +142,6 @@ class IdentityItem extends StaticMenuItem {
         if (busy === this._busy)
             return;
         this._busy = busy;
-        // The spinner takes the button's place while this account refreshes.
         this._refreshButton.visible = !busy;
         if (busy)
             this._spinner.play();
@@ -156,8 +150,6 @@ class IdentityItem extends StaticMenuItem {
     }
 }
 
-// One limit. Activating it adds it to or removes it from the top bar without
-// closing the menu; the check ornament marks the limits shown there.
 class WindowItem extends PopupMenu.PopupBaseMenuItem {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillWindowItem'}, this);
@@ -238,7 +230,6 @@ class WindowItem extends PopupMenu.PopupBaseMenuItem {
             if (pressure !== 'neutral')
                 actor.add_style_class_name(`tokengrill-${pressure}`);
         }
-        // Pressure is shown with an icon as well as the number, never colour alone.
         this._warning.visible = pressure !== 'neutral';
         this.setOrnament(shown ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
         this._updatePace(pace);
@@ -258,7 +249,6 @@ class WindowItem extends PopupMenu.PopupBaseMenuItem {
     }
 }
 
-// A non-interactive line of text, optionally led by an icon.
 export class InfoItem extends StaticMenuItem {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillInfoItem'}, this);
@@ -279,22 +269,6 @@ export class InfoItem extends StaticMenuItem {
         this._label.set_text(text ?? '');
         this.visible = Boolean(text);
     }
-}
-
-// A service response decides how many limits and credits an account has. The
-// service already cuts both lists; this bound keeps the shell's own work
-// bounded whatever a service of another version sends.
-const MAX_LIMIT_ROWS = 40;
-const MAX_CREDIT_ROWS = 20;
-
-function creditsMenuText(summary: LimitResetCreditSummary, count: number): string {
-    if (summary.stale)
-        return ngettext('Reset Credits - %d Available (Cached)', 'Reset Credits - %d Available (Cached)', count).format(count);
-    return ngettext('Reset Credits - %d Available', 'Reset Credits - %d Available', count).format(count);
-}
-
-function creditsNoneText(summary: LimitResetCreditSummary | null): string | null {
-    return summary?.availableCount === 0 ? _('Reset credits: none available') : null;
 }
 
 export class ProviderDetail extends PopupMenu.PopupMenuSection {
@@ -320,18 +294,18 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
         super();
         this._extensionPath = extensionPath;
         this._actions = actions;
-        this._identity = new IdentityItem(() => this._withInstance(instance => this._actions.refresh(instance)));
+        this._identity = new IdentityItem(() => this._withInstance(instance => this._actions.refreshProvider(instance.id)));
         this._error = new InfoItem('dialog-warning-symbolic');
         this._signIn = new PopupMenu.PopupMenuItem(_('Sign In Again in a Terminal'));
-        this._signIn.connectObject('activate', () => this._withInstance(instance => this._actions.signIn(instance)), this._signIn);
+        this._signIn.connectObject('activate', () => this._withInstance(instance => this._actions.signIn(instance.id)), this._signIn);
         this._legend = new InfoItem();
         this._balance = new InfoItem();
         this._automatic = new PopupMenu.PopupSwitchMenuItem(_('Pick Automatically'), false);
         this._automatic.connectObject('toggled', (_item: PopupMenu.PopupSwitchMenuItem, state: boolean) =>
-            this._withInstance(instance => this._actions.setAutomatic(instance, state)), this._automatic);
+            this._withInstance(instance => this._actions.setAutomatic(instance.id, state)), this._automatic);
         this._renew = new PopupMenu.PopupSwitchMenuItem(_('Renew Expired Sign-In'), false);
         this._renew.connectObject('toggled', (_item: PopupMenu.PopupSwitchMenuItem, state: boolean) =>
-            this._withInstance(instance => this._actions.setRenewSignIn(instance, state)), this._renew);
+            this._withInstance(instance => this._actions.setRenewSignIn(instance.id, state)), this._renew);
         this._credits = new PopupMenu.PopupSubMenuMenuItem(_('Reset Credits'), false);
         this._creditsNone = new InfoItem();
         this._history = new InfoItem();
@@ -340,7 +314,6 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
             this.addMenuItem(item);
     }
 
-    // The last readings of a service that stopped answering stay readable but look out of date.
     setDimmed(dimmed: boolean): void {
         this.actor.opacity = dimmed ? DIMMED_OPACITY : 255;
     }
@@ -350,7 +323,6 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
             callback(this._instance);
     }
 
-    // The limits the service reported, or before the first reading the ones it is known to have.
     private _rows(instance: ProviderInstance, snapshot: ProviderSnapshot | null): LimitRow[] {
         const windows = snapshot?.windows ?? [];
         if (windows.length)
@@ -362,7 +334,6 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
         }));
     }
 
-    // Rows are rebuilt only when the set of limits changes, so keyboard focus survives refreshes.
     private _updateLimits(instance: ProviderInstance, snapshot: ProviderSnapshot | null, mode: PanelPercentageMode): void {
         const rows = this._rows(instance, snapshot).slice(0, MAX_LIMIT_ROWS);
         const keys = JSON.stringify(rows.map(row => [row.key, row.title]));
@@ -371,7 +342,7 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
             for (const item of this._limits)
                 item.destroy();
             this._limits = rows.map((row, index) => {
-                const item = new WindowItem(this._extensionPath, row.title, () => this._withInstance(current => this._actions.toggleLimit(current, row.key)));
+                const item = new WindowItem(this._extensionPath, row.title, () => this._withInstance(current => this._actions.toggleLimit(current.id, row.key)));
                 this.addMenuItem(item, this._items.indexOf(this._legend) + 1 + index);
                 return item;
             });
@@ -405,7 +376,6 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
         const metadata = providerMetadata(instance.kind);
         this._identity.visible = true;
         this._identity.setMark(providerMark(this._extensionPath, instance, 28));
-        // Provider, account, and plan, skipping repeats such as a plan named after the provider.
         const subtitle: string[] = [];
         for (const part of [metadata.label, snapshot?.account, snapshot?.plan]) {
             if (part && !subtitle.some(existing => existing.toLowerCase() === part.toLowerCase()))
@@ -429,17 +399,17 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
     }
 
     private _updateCredits(summary: LimitResetCreditSummary | null): void {
-        // ngettext() passes the count to GLib as an unsigned 64-bit number, and throws for one that does
-        // not fit; a count from the service is used only when it is a safe whole number.
         const reported = summary?.availableCount ?? 0;
         const count = Number.isSafeInteger(reported) && reported > 0 ? reported : 0;
         this._credits.visible = summary !== null && count > 0;
-        this._creditsNone.setText(creditsNoneText(summary));
+        this._creditsNone.setText(summary?.availableCount === 0 ? _('Reset credits: none available') : null);
         if (!summary || count === 0) {
             this._credits.menu.close();
             return;
         }
-        this._credits.label.set_text(creditsMenuText(summary, count));
+        this._credits.label.set_text(summary.stale
+            ? ngettext('Reset Credits - %d Available (Cached)', 'Reset Credits - %d Available (Cached)', count).format(count)
+            : ngettext('Reset Credits - %d Available', 'Reset Credits - %d Available', count).format(count));
         this._credits.accessible_name = this._credits.label.text;
         const credits = summary.credits.slice(0, MAX_CREDIT_ROWS);
         const key = JSON.stringify([count, summary.stale, summary.fetchedAt, credits]);
