@@ -18,6 +18,7 @@ from tokengrill.providers.antigravity.auth import (
 )
 from tokengrill.providers.antigravity.collector import AntigravityCollector
 from tokengrill.providers.antigravity.endpoints import (
+    FETCH_AVAILABLE_MODELS_URL,
     GOOGLE_OAUTH_TOKEN_URL,
     LOAD_CODE_ASSIST_URL,
     RETRIEVE_USER_QUOTA_SUMMARY_URL,
@@ -30,6 +31,7 @@ from tokengrill.providers.antigravity.keyring_payload import (
 from tokengrill.providers.antigravity.normalize import (
     antigravity_plan,
     extract_quota_summary_buckets,
+    needs_model_list,
     normalize_quota_summary,
 )
 from tokengrill.providers.base import CollectorContext
@@ -49,8 +51,12 @@ def _ms(text: str) -> int:
 
 def test_request_endpoints_point_to_the_google_cloud_code_apis() -> None:
     assert GOOGLE_OAUTH_TOKEN_URL == "https://oauth2.googleapis.com/token"
-    assert LOAD_CODE_ASSIST_URL == "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
-    assert RETRIEVE_USER_QUOTA_SUMMARY_URL == "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+    assert LOAD_CODE_ASSIST_URL == "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
+    assert (
+        RETRIEVE_USER_QUOTA_SUMMARY_URL
+        == "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+    )
+    assert FETCH_AVAILABLE_MODELS_URL == "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
 
 
 def test_plan_comes_from_the_current_tier_only() -> None:
@@ -609,6 +615,132 @@ def test_model_buckets_without_a_window_are_limits_of_their_own_with_no_pace() -
         ("model:gpt-oss-120b-medium", "GPT-OSS 120B (Medium)", "other", 0.25, None),
     ]
     assert windows[0]["resetAt"] == 1_893_985_200_000
+
+
+# The shape of a real fetchAvailableModels response (key names as observed; the values are synthetic). A
+# used-up model has no remainingFraction, only its reset time.
+MODEL_LIST = {
+    "models": {
+        "gemini-tiered": {
+            "displayName": "Gemini Tiered",
+            "quotaInfo": {"remainingFraction": 0.6, "resetTime": "2030-01-01T05:00:00Z"},
+        },
+        "gemini-lite": {
+            "displayName": "Gemini Lite",
+            "quotaInfo": {"remainingFraction": 0.4, "resetTime": "2030-01-01T02:00:00Z"},
+        },
+        "gemini-pro": {"displayName": "Gemini Pro Model", "quotaInfo": {"resetTime": "2030-01-02T00:00:00Z"}},
+        "claude-sonnet-4-6": {"quotaInfo": {"resetTime": "2030-01-07T03:00:00Z"}},
+        "chat_1": {"quotaInfo": {"remainingFraction": 1}},
+    },
+    "tieredModelIds": {"flashLite": ["gemini-lite"], "flash": ["gemini-tiered"], "pro": ["gemini-pro"]},
+}
+
+
+def test_gemini_pools_that_the_summary_leaves_out_come_from_the_model_list() -> None:
+    windows = normalize_quota_summary(MODEL_BUCKETS, MODEL_LIST)
+    assert [(w["id"], w["label"], w["canonicalWindow"], w["percent"], w["durationSeconds"]) for w in windows] == [
+        ("model:claude-sonnet-4-6", "Claude Sonnet 4.6 (Thinking)", "other", 1, None),
+        ("model:gpt-oss-120b-medium", "GPT-OSS 120B (Medium)", "other", 0.25, None),
+        # A model without a fraction is used up.
+        ("pool:gemini-pro", "Gemini Pro", "other", 1, None),
+        # Flash Lite is a Flash tier: the tightest model of both counts.
+        ("pool:gemini-flash", "Gemini Flash", "other", 0.6, None),
+    ]
+    assert windows[3]["resetAt"] == 1_893_463_200_000
+
+
+def test_a_pool_whose_model_the_summary_lists_gets_no_second_limit() -> None:
+    summary = json.loads(json.dumps(MODEL_BUCKETS))
+    summary["groups"][0]["buckets"].append(
+        {"bucketId": "gemini-pro", "displayName": "Gemini Pro Model", "remainingFraction": 0.5}
+    )
+    ids = [w["id"] for w in normalize_quota_summary(summary, MODEL_LIST)]
+    assert ids == ["model:claude-sonnet-4-6", "model:gpt-oss-120b-medium", "model:gemini-pro", "pool:gemini-flash"]
+
+
+def test_a_pro_tier_that_names_only_flash_models_is_one_gemini_pool() -> None:
+    # Seen live: both tiers name one "tiered" Flash model.
+    models = json.loads(json.dumps(MODEL_LIST))
+    models["tieredModelIds"]["pro"] = ["gemini-tiered"]
+    windows = normalize_quota_summary(MODEL_BUCKETS, models)
+    assert [(w["id"], w["label"], w["percent"]) for w in windows][2:] == [("pool:gemini", "Gemini", 0.6)]
+
+
+# The shape of a real summary that has only the Claude and GPT group, while the Gemini models are in use.
+THIRD_PARTY_ONLY = {"groups": [QUOTA_SUMMARY_PAYLOAD["groups"][1]]}
+
+
+def test_a_summary_without_a_gemini_group_gets_the_pools_from_the_model_list() -> None:
+    assert needs_model_list(THIRD_PARTY_ONLY)
+    windows = normalize_quota_summary(THIRD_PARTY_ONLY, MODEL_LIST)
+    assert [w["id"] for w in windows] == ["weekly", "five-hour", "pool:gemini-pro", "pool:gemini-flash"]
+
+
+def test_a_summary_with_a_gemini_group_needs_no_model_list() -> None:
+    assert not needs_model_list(QUOTA_SUMMARY_PAYLOAD)
+    assert [w["id"] for w in normalize_quota_summary(QUOTA_SUMMARY_PAYLOAD, MODEL_LIST)] == ["weekly", "five-hour"]
+
+
+@pytest.mark.parametrize(
+    "models",
+    [
+        None,
+        [],
+        {},
+        {"models": {}},
+        {"tieredModelIds": {"pro": ["x"]}, "models": {"x": {}}},
+        {"tieredModelIds": {"pro": "x"}, "models": {}},
+    ],
+)
+def test_a_missing_or_malformed_model_list_adds_nothing(models: object) -> None:
+    ids = [w["id"] for w in normalize_quota_summary(MODEL_BUCKETS, models)]
+    assert ids == ["model:claude-sonnet-4-6", "model:gpt-oss-120b-medium"]
+
+
+def _model_handler(seen: list[str], models_status: int = 200) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        seen.append(url)
+        if url == LOAD_CODE_ASSIST_URL:
+            return httpx.Response(200, json={"currentTier": {"name": "Antigravity Pro"}})
+        if url == FETCH_AVAILABLE_MODELS_URL:
+            return httpx.Response(models_status, json=MODEL_LIST if models_status == 200 else {})
+        return httpx.Response(200, json=MODEL_BUCKETS)
+
+    return handler
+
+
+async def test_a_summary_of_model_buckets_also_reads_the_model_list(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    write_auth(home, access_token="a", expiry_date=FUTURE_MS)
+    seen: list[str] = []
+    snap = await AntigravityCollector().collect(
+        make_instance(home), empty_snapshot("acct"), make_ctx(tmp_path, httpx.MockTransport(_model_handler(seen)))
+    )
+    assert snap["state"] == "ready"
+    assert [w["id"] for w in snap["windows"]][-2:] == ["pool:gemini-pro", "pool:gemini-flash"]
+    assert seen.count(FETCH_AVAILABLE_MODELS_URL) == 1
+
+
+async def test_a_failing_model_list_keeps_the_summary_limits(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    write_auth(home, access_token="a", expiry_date=FUTURE_MS)
+    snap = await AntigravityCollector().collect(
+        make_instance(home), empty_snapshot("acct"), make_ctx(tmp_path, httpx.MockTransport(_model_handler([], 404)))
+    )
+    assert snap["state"] == "ready"
+    assert [w["id"] for w in snap["windows"]] == ["model:claude-sonnet-4-6", "model:gpt-oss-120b-medium"]
+
+
+async def test_a_rejected_token_on_the_model_list_is_an_error(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    write_auth(home, access_token="a", expiry_date=FUTURE_MS)
+    snap = await AntigravityCollector().collect(
+        make_instance(home), empty_snapshot("acct"), make_ctx(tmp_path, httpx.MockTransport(_model_handler([], 401)))
+    )
+    assert snap["errorInfo"] is not None
+    assert snap["errorInfo"]["code"] == "auth-invalid"
 
 
 FAKE_AGY = """#!/usr/bin/env python3

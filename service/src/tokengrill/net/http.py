@@ -45,7 +45,7 @@ ALLOWED_HOSTS: frozenset[str] = frozenset(
         "api.kimi.ai",
         "api.kimi.com",
         "chatgpt.com",
-        "cloudcode-pa.googleapis.com",
+        "daily-cloudcode-pa.googleapis.com",
         "oauth2.googleapis.com",
         "opencode.ai",
         *KIRO_SERVICE_HOSTS,

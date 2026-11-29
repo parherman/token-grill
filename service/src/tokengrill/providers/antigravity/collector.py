@@ -1,4 +1,5 @@
-"""Antigravity usage limits from the cloudcode-pa quota summary."""
+"""Antigravity usage limits from the daily-cloudcode-pa quota summary and, for the Gemini pools it leaves out, the
+model list."""
 
 import asyncio
 import time
@@ -14,11 +15,16 @@ from tokengrill.providers.antigravity.auth import (
     resolve_antigravity_auth,
 )
 from tokengrill.providers.antigravity.endpoints import (
+    FETCH_AVAILABLE_MODELS_URL,
     GOOGLE_OAUTH_TOKEN_URL,
     LOAD_CODE_ASSIST_URL,
     RETRIEVE_USER_QUOTA_SUMMARY_URL,
 )
-from tokengrill.providers.antigravity.normalize import antigravity_plan, normalize_quota_summary
+from tokengrill.providers.antigravity.normalize import (
+    antigravity_plan,
+    needs_model_list,
+    normalize_quota_summary,
+)
 from tokengrill.providers.antigravity.renewal import AgyRenewal
 from tokengrill.providers.base import CollectorContext, LimitsUpdate, collect_limits
 
@@ -51,16 +57,16 @@ class AntigravityCollector:
             "Content-Type": "application/json",
         }
 
-        async def assist() -> object:
-            # The tier only names the plan; the usage limits must not depend on it.
+        async def optional(url: str) -> object:
+            # The plan and the Gemini pools only add to the summary; the summary limits must not depend on them.
             try:
-                return await ctx.http.request_json("POST", LOAD_CODE_ASSIST_URL, headers, {})
+                return await ctx.http.request_json("POST", url, headers, {})
             except ServiceError as error:
                 if error.code in TRANSIENT_CODES or error.code == "auth-invalid":
                     raise
                 return None
 
-        assist_task = asyncio.ensure_future(assist())
+        assist_task = asyncio.ensure_future(optional(LOAD_CODE_ASSIST_URL))
         summary_task = asyncio.ensure_future(
             ctx.http.request_json("POST", RETRIEVE_USER_QUOTA_SUMMARY_URL, headers, {})
         )
@@ -71,7 +77,8 @@ class AntigravityCollector:
             summary_task.cancel()
             await asyncio.gather(assist_task, summary_task, return_exceptions=True)
             raise
-        windows = normalize_quota_summary(summary_payload)
+        models_payload = await optional(FETCH_AVAILABLE_MODELS_URL) if needs_model_list(summary_payload) else None
+        windows = normalize_quota_summary(summary_payload, models_payload)
         if not windows:
             raise ServiceError("response-shape", "net.no-usage")
         return {"plan": antigravity_plan(assist_payload), "windows": windows}
