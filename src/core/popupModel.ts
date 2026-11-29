@@ -183,8 +183,6 @@ function withSignInHint(tr: Translator, {kind, app, accountHome}: HintInstance, 
         return formatText(_('%s Sign in again with Antigravity or agy.'), message);
     case 'deepseek':
         return formatText(_('%s Check the DeepSeek API key in Preferences.'), message);
-    case 'kimi':
-        return formatText(_('%s Start kimi and run /login.'), message);
     case 'cursor':
         return formatText(_('%s Open Cursor and sign in again, or run %s and add the Cursor CLI account.'), message, loginCommand('cursor-agent'));
     default:

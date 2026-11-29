@@ -19,6 +19,9 @@ test('another home is passed through the CLI\'s own variable, without a shell', 
         ['env', 'CLAUDE_CONFIG_DIR=/home/test/my claude', 'claude', 'auth', 'login']);
     assert.deepEqual(signInCommand({app: 'github-cli', accountHome: '~/gh-work'}, false).argv,
         ['env', 'GH_CONFIG_DIR=/home/test/gh-work', 'gh', 'auth', 'login']);
+    assert.deepEqual(signInCommand({app: 'kimi-cli', accountHome: '~/kimi-work'}, false).argv,
+        ['env', 'KIMI_CODE_HOME=/home/test/kimi-work', 'kimi', 'login']);
+    assert.deepEqual(signInCommand({app: 'kimi-cli', accountHome: '~/.kimi-code'}, true).argv, ['kimi', 'login']);
 });
 
 test('apps that cannot be pointed at another home, or have no login command, get no button', () => {
@@ -48,13 +51,17 @@ test('copilot signs in inside its own session, so it gets a hint and no button',
         / Run copilot and sign in with \/login\.$/);
     assert.match(errorText(UNTRANSLATED, {errorInfo, homeIsDefault: true}, {kind: 'cursor', app: 'cursor-agent', accountHome: '~/.config/cursor'}),
         / Run agent login\.$/);
+    // Kimi Code signs in outside its session too, with the device-code flow of kimi login.
+    const kimi = {code: 'auth-expired', messageId: 'kimi.auth-expired', params: {}, recovery: 'reauthenticate'};
+    assert.equal(errorText(UNTRANSLATED, {errorInfo: kimi, homeIsDefault: true}, {kind: 'kimi', app: 'kimi-cli', accountHome: '~/.kimi-code'}),
+        'The Kimi Code sign-in has expired. Run kimi login.');
 });
 
 test('the hints take each login command from the sign-in table', async () => {
     const {readFile} = await import('node:fs/promises');
     const read = path => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
     const [model, dialog] = await Promise.all([read('src/core/popupModel.ts'), read('src/prefs/addAccountDialog.ts')]);
-    for (const command of ['codex login', 'claude auth login', 'kiro-cli login', 'gh auth login', 'opencode auth login', 'agent login', 'Run copilot', '\'copilot\', \'/login\''])
+    for (const command of ['codex login', 'claude auth login', 'kiro-cli login', 'kimi login', 'gh auth login', 'opencode auth login', 'agent login', 'Run copilot', '\'copilot\', \'/login\''])
         assert.ok(!model.includes(command) && !dialog.includes(command), command);
 });
 
@@ -73,12 +80,13 @@ test('a percent sign in an account home cannot reach the field-code expansion', 
 });
 
 // The service starts only these CLIs to renew a sign-in; other apps, OpenCode among them, get no switch.
-test('only Claude Code, the Codex CLI and agy accounts can renew an expired sign-in', () => {
+test('only Claude Code, the Codex CLI, agy and kiro-cli accounts can renew an expired sign-in', () => {
     assert.equal(canRenewSignIn({kind: 'claude', app: 'claude-code'}), true);
     assert.equal(canRenewSignIn({kind: 'codex', app: 'codex-cli'}), true);
     assert.equal(canRenewSignIn({kind: 'antigravity', app: 'antigravity'}), true);
     assert.equal(canRenewSignIn({kind: 'claude', app: 'opencode'}), false);
     assert.equal(canRenewSignIn({kind: 'codex', app: 'opencode'}), false);
-    assert.equal(canRenewSignIn({kind: 'kiro', app: 'kiro-cli'}), false);
+    assert.equal(canRenewSignIn({kind: 'kiro', app: 'kiro-cli'}), true);
+    assert.equal(canRenewSignIn({kind: 'kiro', app: 'opencode'}), false);
     assert.equal(canRenewSignIn({kind: 'cursor', app: 'cursor-agent'}), false);
 });

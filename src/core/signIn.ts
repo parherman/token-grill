@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 import {expandPath} from './paths.js';
 import type {AccountApp, ProviderInstance} from './types.js';
 
-type LoginApp = 'codex-cli' | 'claude-code' | 'github-cli' | 'kiro-cli' | 'cursor-agent' | 'opencode' | 'copilot-cli';
+type LoginApp = 'codex-cli' | 'claude-code' | 'github-cli' | 'kiro-cli' | 'cursor-agent' | 'opencode' | 'copilot-cli' | 'kimi-cli';
 
 interface LoginCommand {
     argv: string[];
@@ -26,14 +26,16 @@ const COMMANDS: Record<LoginApp, LoginCommand> = {
     'cursor-agent': {argv: ['agent', 'login'], homeVariable: null, inSession: false},
     opencode: {argv: ['opencode', 'auth', 'login'], homeVariable: null, inSession: false},
     'copilot-cli': {argv: ['copilot'], homeVariable: null, inSession: true},
+    'kimi-cli': {argv: ['kimi', 'login'], homeVariable: 'KIMI_CODE_HOME', inSession: false},
 };
 
 // The service can start the CLI of these apps to renew an expired sign-in, when the account's switch is on:
-// claude auth status, codex app-server, or agy acp (the service's renewal modules).
+// claude auth status, codex app-server, agy acp, or kiro-cli whoami (the service's renewal modules).
 export function canRenewSignIn(provider: ProviderInstance): boolean {
     return (provider.kind === 'claude' && provider.app === 'claude-code') ||
         (provider.kind === 'codex' && provider.app === 'codex-cli') ||
-        (provider.kind === 'antigravity' && provider.app === 'antigravity');
+        (provider.kind === 'antigravity' && provider.app === 'antigravity') ||
+        (provider.kind === 'kiro' && provider.app === 'kiro-cli');
 }
 
 // The app comes from the bus, so only the table's own keys count.

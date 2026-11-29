@@ -111,6 +111,8 @@ def test_home_is_default_follows_the_sign_in_home_of_each_cli(tmp_path: Path) ->
     # The Cursor CLI signs in to its own folder, not to the one of the Cursor app.
     assert home_is_default(new_provider("cursor", "cursor-agent", "~/.config/cursor"))
     assert not home_is_default(new_provider("cursor", "cursor-agent", "~/.config/Cursor"))
+    assert home_is_default(new_provider("kimi", "kimi-cli", "~/.kimi-code"))
+    assert not home_is_default(new_provider("kimi", "kimi-cli", "~/kimi-work"))
 
 
 def test_home_is_default_for_apps_without_a_home_of_their_own() -> None:

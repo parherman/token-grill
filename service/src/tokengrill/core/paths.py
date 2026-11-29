@@ -137,6 +137,7 @@ _SIGN_IN_HOMES: dict[AccountApp, Callable[[], str]] = {
     "github-cli": lambda: default_home("copilot"),
     "kiro-cli": lambda: default_home("kiro"),
     "cursor-agent": cursor_agent_home,
+    "kimi-cli": lambda: default_home("kimi"),
 }
 
 
