@@ -1,4 +1,4 @@
-import type {AccountApp, CanonicalQuotaWindow, ProviderKind} from './types.js';
+import type {AccountApp, CanonicalQuotaWindow, ProviderInstance, ProviderKind} from './types.js';
 
 interface ProviderMetadata {
     label: string;
@@ -76,6 +76,35 @@ const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
 
 export function providerMetadata(kind: ProviderKind): ProviderMetadata {
     return PROVIDER_METADATA[kind];
+}
+
+// What the hints tell the user to type. The service opens these logins in a terminal itself.
+const LOGIN_COMMANDS = {
+    'codex-cli': 'codex login',
+    'claude-code': 'claude auth login',
+    'github-cli': 'gh auth login',
+    'kiro-cli': 'kiro-cli login',
+    'cursor-agent': 'agent login',
+    opencode: 'opencode auth login',
+    'copilot-cli': 'copilot',
+    'kimi-cli': 'kimi login',
+} satisfies Partial<Record<AccountApp, string>>;
+
+type LoginApp = keyof typeof LOGIN_COMMANDS;
+
+export function hasLoginCommand(app: AccountApp): app is LoginApp {
+    return Object.hasOwn(LOGIN_COMMANDS, app);
+}
+
+export function loginCommand(app: LoginApp): string {
+    return LOGIN_COMMANDS[app];
+}
+
+export function canRenewSignIn({kind, app}: Pick<ProviderInstance, 'kind' | 'app'>): boolean {
+    return (kind === 'claude' && app === 'claude-code') ||
+        (kind === 'codex' && app === 'codex-cli') ||
+        (kind === 'antigravity' && app === 'antigravity') ||
+        (kind === 'kiro' && app === 'kiro-cli');
 }
 
 export function providerIconFile(kind: ProviderKind): string {

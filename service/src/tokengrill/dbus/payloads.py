@@ -12,6 +12,7 @@ ERROR_PREFIX: Final = "io.github.sh02sahil.TokenGrill.Error"
 INVALID_ARGS: Final = f"{ERROR_PREFIX}.InvalidArgs"
 SHUTTING_DOWN: Final = f"{ERROR_PREFIX}.ShuttingDown"
 KEYRING_UNAVAILABLE: Final = f"{ERROR_PREFIX}.KeyringUnavailable"
+TERMINAL_UNAVAILABLE: Final = f"{ERROR_PREFIX}.TerminalUnavailable"
 INTERNAL: Final = f"{ERROR_PREFIX}.Internal"
 
 

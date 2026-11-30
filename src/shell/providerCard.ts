@@ -12,8 +12,7 @@ import {displayLabel, displayPercent, formatMoney, limitName, pressureClass} fro
 import {formatText} from '../core/i18n.js';
 import {paceLine, type PaceLine} from '../core/pace.js';
 import {errorText, historySummary, refreshStatusText, windowCaption} from '../core/popupModel.js';
-import {providerMetadata} from '../core/providerMetadata.js';
-import {canRenewSignIn, signInCommand} from '../core/signIn.js';
+import {canRenewSignIn, providerMetadata} from '../core/providerMetadata.js';
 import {durationUntil, formatDuration, tidyClock} from '../core/timeMath.js';
 import {isShown} from '../core/topBar.js';
 import type {
@@ -387,7 +386,7 @@ export class ProviderDetail extends PopupMenu.PopupMenuSection {
         this._identity.setBusy(runtime !== null && runtime.phase !== 'idle');
 
         this._error.setText(errorText(TRANSLATOR, snapshot, instance));
-        this._signIn.visible = snapshot?.errorInfo?.recovery === 'reauthenticate' && signInCommand(instance, snapshot.homeIsDefault) !== null;
+        this._signIn.visible = snapshot?.errorInfo?.recovery === 'reauthenticate' && snapshot.signIn !== null;
         this._renew.visible = canRenewSignIn(instance);
         this._renew.setToggleState(instance.renewSignIn);
         this._updateLimits(instance, snapshot, mode);

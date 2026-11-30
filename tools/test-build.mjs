@@ -46,7 +46,6 @@ const MODULES = [
     ['src/core/pace.ts', 'pace.mjs'],
     ['src/core/serviceState.ts', 'service-state.mjs'],
     ['src/core/serviceMessages.ts', 'service-messages.mjs'],
-    ['src/core/signIn.ts', 'sign-in.mjs'],
     ['src/core/popupModel.ts', 'popup-model.mjs'],
     ['src/core/providerMetadata.ts', 'provider-metadata.mjs'],
     ['src/core/timeMath.ts', 'time-math.mjs'],

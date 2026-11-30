@@ -8,12 +8,11 @@ import {activeProvider} from './core/display.js';
 import {isCancellation} from './core/gio.js';
 import {migrateOnce} from './core/migration.js';
 import {alertText} from './core/notificationPolicy.js';
-import {signInCommand} from './core/signIn.js';
+import {formatText} from './core/i18n.js';
 import {isShown} from './core/topBar.js';
 import type {Alert, PanelDisplayStyle, PanelPercentageMode, ProviderInstance, ProviderKind} from './core/types.js';
 import {TokenGrillIndicator, type IndicatorController} from './shell/indicator.js';
 import {Notifier} from './shell/notifications.js';
-import {openSignIn} from './shell/signIn.js';
 import {TRANSLATOR} from './shell/translator.js';
 
 export class Runtime implements IndicatorController {
@@ -100,11 +99,18 @@ export class Runtime implements IndicatorController {
     }
 
     signIn(providerId: string): void {
-        const provider = this._accounts().find(account => account.id === providerId);
-        const snapshot = this._client!.state?.snapshots[providerId];
-        const command = provider && snapshot ? signInCommand(provider, snapshot.homeIsDefault) : null;
-        if (command)
-            openSignIn(command.argv);
+        const client = this._client!;
+        const cancellable = this._cancellable!;
+        const login = client.state?.snapshots[providerId]?.signIn?.login;
+        if (client.status !== 'connected' || !login)
+            return;
+        client.openSignIn(providerId).catch(error => {
+            if (cancellable.is_cancelled() || isCancellation(error))
+                return;
+            this._logFailure(error);
+            const {_} = TRANSLATOR;
+            Main.notifyError(_('Token Grill Could Not Open a Terminal'), formatText(_('Run %s in a terminal.'), login));
+        });
     }
 
     openPreferences(): void {

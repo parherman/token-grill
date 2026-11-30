@@ -19,12 +19,14 @@ from tokengrill.dbus.payloads import (
     INVALID_ARGS,
     KEYRING_UNAVAILABLE,
     SHUTTING_DOWN,
+    TERMINAL_UNAVAILABLE,
     account_json,
     alert_json,
     parse_json_arg,
     state_json,
     wire_json,
 )
+from tokengrill.terminal import TerminalUnavailable
 
 INTERFACE_NAME: Final = "io.github.sh02sahil.TokenGrill1"
 _LOG = logging.getLogger("tokengrill.dbus")
@@ -221,6 +223,14 @@ class TokenGrillInterface(ServiceInterface):
     async def CredentialState(self, account_id: "s") -> "s":
         async with self._call() as runtime:
             return _result({"state": await _checked(runtime.credential_state(account_id))})
+
+    @method()
+    async def OpenSignIn(self, account_id: "s") -> None:
+        async with self._call() as runtime:
+            try:
+                await _checked(runtime.open_sign_in(account_id))
+            except TerminalUnavailable as error:
+                raise DBusError(TERMINAL_UNAVAILABLE, str(error)) from error
 
     @method()
     async def SaveApiKey(self, account_id: "s", key: "s") -> None:

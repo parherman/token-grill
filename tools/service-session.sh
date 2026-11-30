@@ -30,7 +30,7 @@ set -euo pipefail
 UUID=tokengrill@sh02sahil.github.io
 SCHEMA=org.gnome.shell.extensions.tokengrill
 BUS_NAME=io.github.sh02sahil.TokenGrill
-EXPECTED_CHECKS=21
+EXPECTED_CHECKS=22
 SHOTS=(popup-dark popup-light prefs popup-not-responding popup-recovered)
 LEGACY_KEYS=(configuration-version active-provider-id refresh-interval-seconds notifications-enabled
     notification-step-percent diagnostics-journal panel-percentage-mode popup-account-picker
@@ -292,6 +292,26 @@ in_session() {
     close_menu
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark
 
+    # Sign In Again in a Terminal: the extension asks the service, and the service opens the login in the
+    # terminal that GLib picks, here the stub terminal.
+    local sign_id signed="" windows_before windows_after
+    windows_before=$(evv "String(global.get_window_actors().length)")
+    sign_id=$(q 'const s = i._controller._client.state; const a = s.accounts.find(a => s.snapshots[a.id] && s.snapshots[a.id].signIn); return a ? a.id : "none";')
+    if [[ "$sign_id" != none ]]; then
+        q "i._controller.signIn('$sign_id'); return 'asked';" >/dev/null
+        for ((i = 0; i < 40; i++)); do
+            [[ -s "$S/login-ran" ]] && break
+            sleep 0.5
+        done
+        signed=$(head -n 1 "$S/login-ran" 2>/dev/null || true)
+        sleep 1
+    fi
+    windows_after=$(evv "global.get_window_actors().map(a => a.meta_window.get_wm_class()).join(',')")
+    check "sign in again opens a terminal" "account $sign_id; windows $windows_before before, now ${windows_after:-none}; the terminal ran: ${signed:-nothing}" \
+        [ "${signed% login}" != "$signed" ]
+    ev "global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); 'closed'" >/dev/null
+    sleep 1
+
     local prefs_errors_before prefs_errors
     prefs_errors_before=$(grep -c 'JS ERROR' "$OUT/bus.log" || true)
     gnome-extensions prefs "$UUID"
@@ -526,6 +546,15 @@ EOF
 PIPX_HOME="$S/pipx" PIPX_BIN_DIR="$S/bin" PIPX_MAN_DIR="$S/man" XDG_CACHE_HOME="$S/cache" \
     XDG_CONFIG_HOME="$S/config" XDG_DATA_HOME="$S/data" XDG_STATE_HOME="$S/state" \
     pipx install --quiet "$wheel" > "$OUT/pipx.log" 2>&1
+
+# A stub terminal that xdg-terminal-exec, which GLib asks for a terminal, finds first. It only records
+# the command it was given, so no login runs.
+mkdir -p "$S/data/applications" "$S/config"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/login-ran"\n' "$S" > "$S/bin/tg-stub-terminal"
+chmod +x "$S/bin/tg-stub-terminal"
+printf '[Desktop Entry]\nType=Application\nName=Stub Terminal\nExec=%s/bin/tg-stub-terminal\nCategories=System;TerminalEmulator;\nX-TerminalArgExec=--\n' \
+    "$S" > "$S/data/applications/tg-stub-terminal.desktop"
+printf 'tg-stub-terminal.desktop\n' > "$S/config/xdg-terminals.list"
 
 ext=$S/data/gnome-shell/extensions
 mkdir -p "$ext/$UUID"

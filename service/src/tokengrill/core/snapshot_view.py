@@ -3,6 +3,7 @@
 from tokengrill.core.history_metrics import history_metrics
 from tokengrill.core.pace import with_pace
 from tokengrill.core.paths import home_is_default
+from tokengrill.core.sign_in import sign_in_view
 from tokengrill.core.topbar import limit_key, ordered_limits, shown_limits
 from tokengrill.core.types import (
     ProviderInstance,
@@ -29,4 +30,5 @@ def snapshot_view(
         "shownLimits": [limit_key(window) for window in shown_limits(instance, paced["windows"])],
         "history": history_metrics(instance, snapshot, runtime),
         "homeIsDefault": home_is_default(instance),
+        "signIn": sign_in_view(instance),
     }

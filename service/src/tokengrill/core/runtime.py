@@ -32,6 +32,7 @@ from tokengrill.core.order import reorder_providers
 from tokengrill.core.paths import home_is_default, provider_paths, runtime_dir
 from tokengrill.core.readings import restored_snapshot, snapshot_fingerprint
 from tokengrill.core.scheduler import Scheduler, SchedulerJob
+from tokengrill.core.sign_in import sign_in_argv
 from tokengrill.core.snapshot_view import snapshot_view
 from tokengrill.core.timemath import now_ms
 from tokengrill.core.topbar import is_shown, limit_key, set_automatic, shown_limits, toggle_limit
@@ -69,6 +70,7 @@ from tokengrill.storage.balances import BalanceStore
 from tokengrill.storage.checkpoints import CheckpointStore
 from tokengrill.storage.diagnostics import DiagnosticsStore
 from tokengrill.storage.readings import ReadingStore
+from tokengrill.terminal import open_in_terminal
 
 ACCOUNT_LIMIT_MS = 30_000
 ALL_ACCOUNTS_LIMIT_MS = 60_000
@@ -314,6 +316,13 @@ class Runtime:
 
     async def credential_state(self, account_id: str) -> CredentialState:
         return await credential_state(self._account(account_id))
+
+    async def open_sign_in(self, account_id: str) -> None:
+        """The command comes from the fixed table in core/sign_in.py, never from the caller."""
+        argv = sign_in_argv(self._account(account_id))
+        if argv is None:
+            raise InvalidRequest("no login in a terminal reaches this account")
+        await open_in_terminal(argv)
 
     async def save_api_key(self, account_id: str, key: str) -> None:
         """Write-only: the key goes to Token Grill's own keyring item and is neither logged nor returned."""

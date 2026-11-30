@@ -193,6 +193,10 @@ export class ServiceClient {
         return parseResult(text)['state'] as string;
     }
 
+    async openSignIn(accountId: string): Promise<void> {
+        await this._invoke('OpenSignIn', new GLib.Variant('(s)', [accountId]));
+    }
+
     async saveApiKey(accountId: string, key: string): Promise<void> {
         await this._invoke('SaveApiKey', new GLib.Variant('(ss)', [accountId, key]), NO_TIMEOUT);
     }

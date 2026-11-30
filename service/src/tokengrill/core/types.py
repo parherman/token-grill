@@ -166,6 +166,19 @@ class WindowView(UsageWindow):
     key: str
 
 
+class SignInHome(TypedDict):
+    variable: str
+    path: str
+
+
+class SignInView(TypedDict):
+    """The CLI login that the service opens in a terminal for an account."""
+
+    login: str
+    # Set when the account is outside the CLI's default home.
+    home: SignInHome | None
+
+
 class SnapshotView(ProviderSnapshot):
     """A snapshot as GetState and AccountChanged send it: its windows are WindowViews in popup order."""
 
@@ -174,6 +187,8 @@ class SnapshotView(ProviderSnapshot):
     history: HistoryMetrics
     # Whether the CLI signs this account in without a variable that points it at the account home.
     homeIsDefault: bool
+    # None when no login in a terminal reaches the account.
+    signIn: SignInView | None
 
 
 class ProviderRuntimeState(TypedDict):

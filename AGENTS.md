@@ -54,8 +54,8 @@ request. A module of one process must not import the UI modules of another.
 
 - `src/shell/`: the panel button and the popup (`indicator.ts`, `topBar.ts`,
   `providerCard.ts`, `serviceCard.ts`, `accountChip.ts`, `toggleGroup.ts`),
-  the notifications, and `signIn.ts` (opens a CLI login in the user's
-  terminal with the command that `core/signIn.ts` builds).
+  and the notifications. "Sign In Again in a Terminal" calls the service
+  method `OpenSignIn`.
 
 - `src/core/`: code for both processes and the unit tests. It does not import
   Shell modules (`resource:///org/gnome/shell/...`) or GTK modules. Each
@@ -186,8 +186,8 @@ Rules for the code:
   module imports a file, delete the file.
 
 - The extension imports no `Secret` or `Gda`, makes no network request, and
-  starts no subprocess except the terminal of "Sign In Again in a Terminal".
-  It never reads the clipboard.
+  starts no subprocess (a unit test examines every source file). It never
+  reads the clipboard.
 
 - Python: ruff and mypy `strict` pass, no `# type: ignore` without a reason in
   `pyproject.toml`, and no bare `except`. A failure in a collector is a
@@ -328,16 +328,19 @@ same.
   app or the agy CLI.
 
 
-- **"Sign In Again in a Terminal" launches the CLI login of an account.** It
-  runs only when the user clicks it. The command and its arguments come from
-  the fixed table in `core/signIn.ts`, never from a D-Bus reply. For an
-  account outside the default home (the service sends `homeIsDefault`), `env`
-  sets the CLI's own variable (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`,
-  `GH_CONFIG_DIR`, `KIMI_CODE_HOME`), so the right account signs in. The value of that variable
-  is the account home from the account data; it is one argument, quoted with
-  `GLib.shell_quote()`. `shell/signIn.ts` uses `Gio.AppInfo.create_from_commandline()`
-  with `NEEDS_TERMINAL`, so GLib picks the terminal and no shell parses the
-  command (X-3, X-4).
+- **The service opens the CLI login of an account in a terminal.** The
+  extension calls `OpenSignIn(account_id)` only when the user clicks "Sign In
+  Again in a Terminal"; the extension starts no process itself (the reviewer
+  asked for this). The command and its arguments come from the fixed table in
+  `service/src/tokengrill/core/sign_in.py`, never from the caller. For an
+  account outside the default home, `env` sets the CLI's own variable
+  (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GH_CONFIG_DIR`, `KIMI_CODE_HOME`) to
+  the account home from the account data, as one argument. `terminal.py`
+  writes a private desktop entry with `Terminal=true` in
+  `$XDG_RUNTIME_DIR/token-grill/` and runs `gio launch` on it, so GLib picks
+  the terminal and no shell parses the command. The entry is deleted when gio
+  exits, and gio stops after 30 s. The popup shows the button only when the
+  snapshot carries `signIn`.
 
 - **The service runs `claude auth status` for an expired Claude Code
   sign-in.** It does this only for an account whose switch `renewSignIn`

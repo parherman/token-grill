@@ -334,18 +334,16 @@ test('the popup shows the service card while the service is not connected', asyn
     assert.match(card, /can_focus: true/);
 });
 
-// The Shell launches only a command from its own fixed table, never one that came over the bus.
-test('sign-in builds its command in the extension and opens it without a shell', async () => {
-    const [signIn, core, runtime, client, iface] = await Promise.all([
-        read('src/shell/signIn.ts'), read('src/core/signIn.ts'), read('src/runtime.ts'), read('src/client.ts'), read('src/dbus/interface.ts'),
-    ]);
-    assert.match(signIn, /export function openSignIn\(argv: string\[\]\): void/);
-    assert.match(signIn, /create_from_commandline\(execLine\(argv\),/);
-    assert.match(core, /GLib\.shell_quote\(arg\)\.replaceAll\('%', '%%'\)/);
-    assert.match(signIn, /Gio\.AppInfoCreateFlags\.NEEDS_TERMINAL/);
-    assert.match(runtime, /import \{signInCommand\} from '\.\/core\/signIn\.js';/);
-    assert.match(runtime, /const command = provider && snapshot \? signInCommand\(provider, snapshot\.homeIsDefault\) : null;\s*if \(command\)\s*openSignIn\(command\.argv\);/);
-    assert.doesNotMatch(runtime + client + iface, /SignInCommand|client\.signInCommand/);
+// The service opens the CLI login in a terminal; the extension asks it over D-Bus and starts no process.
+test('no extension module starts a process', async () => {
+    const files = (await readdir(new URL('../../src', import.meta.url), {recursive: true})).filter(file => file.endsWith('.ts'));
+    assert.ok(files.length > 20);
+    for (const file of files) {
+        const source = await read(`src/${file}`);
+        assert.doesNotMatch(source, /Subprocess|spawn|create_from_commandline|launch\(|launch_uris|launch_default|AppInfo|activate_full/, file);
+    }
+    const runtime = await read('src/runtime.ts');
+    assert.match(runtime, /client\.openSignIn\(providerId\)/);
 });
 
 test('UI signals are disconnected and owned actors are released', async () => {

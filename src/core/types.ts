@@ -152,6 +152,13 @@ export interface ProviderSnapshot {
     shownLimits: string[];
     history: HistoryMetrics;
     homeIsDefault: boolean;
+    signIn: SignInView | null;
+}
+
+// The CLI login that the service opens in a terminal for the account.
+export interface SignInView {
+    login: string;
+    home: {variable: string; path: string} | null;
 }
 
 export interface ProviderRuntimeState {

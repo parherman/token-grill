@@ -187,7 +187,7 @@ async def test_introspection_matches_interface_xml(env: dict[str, str], service:
     shipped = next(i for i in ET.fromstring(shipped_text).findall("interface") if i.get("name") == IFACE)
     expected = _signature(shipped)
     assert _signature(live) == expected
-    assert len(expected["methods"]) == 20  # type: ignore[arg-type]
+    assert len(expected["methods"]) == 21  # type: ignore[arg-type]
     bus.disconnect()
 
 

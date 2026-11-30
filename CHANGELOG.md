@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- Sign In Again in a Terminal: the service opens the login in your terminal
+  now, not the extension. The extension starts no program. This needs
+  tokengrill 0.1.6: run `pipx upgrade tokengrill`.
+
 ## 0.5.0
 
 - Token Grill has two parts now: the extension and a small service,

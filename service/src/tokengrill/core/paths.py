@@ -129,8 +129,8 @@ def cursor_agent_home() -> str:
     return _build(_user_config_dir(), "cursor")
 
 
-# The home each CLI that the extension can sign in again in a terminal uses when no variable points
-# it elsewhere. The table of login commands in the extension (src/core/signIn.ts) names the same apps.
+# The home each CLI that the service can sign in again in a terminal uses when no variable points
+# it elsewhere. The table of login commands (core/sign_in.py) names the same apps.
 _SIGN_IN_HOMES: dict[AccountApp, Callable[[], str]] = {
     "codex-cli": lambda: default_home("codex"),
     "claude-code": lambda: default_home("claude"),

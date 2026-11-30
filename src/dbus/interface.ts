@@ -1,7 +1,7 @@
 export const SERVICE_NAME = 'io.github.sh02sahil.TokenGrill';
 export const OBJECT_PATH = '/io/github/sh02sahil/TokenGrill';
 export const INTERFACE_NAME = 'io.github.sh02sahil.TokenGrill1';
-export const MIN_API_VERSION = 4;
+export const MIN_API_VERSION = 5;
 
 export const INTERFACE_XML = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
@@ -13,8 +13,10 @@ export const INTERFACE_XML = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS O
   AccountChanged carries (account_id, snapshot_json); the JSON is
   {"schema": 1, "snapshot": <ProviderSnapshot>, "runtime": <ProviderRuntimeState>}.
   A snapshot lists its windows in popup order, each with its top-bar "key" and
-  its "pace", and carries the account "pace", "shownLimits", "history" and
-  "homeIsDefault".
+  its "pace", and carries the account "pace", "shownLimits", "history",
+  "homeIsDefault" and "signIn". "signIn" is {"login": text, "home": null or
+  {"variable": name, "path": folder}}, or null when no CLI login in a terminal
+  reaches the account.
   No method or signal returns a token, a key or a file's contents.
 
   Hello(kind) registers the caller as a "shell", "prefs" or "cli" client.
@@ -29,8 +31,12 @@ export const INTERFACE_XML = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS O
   io.github.sh02sahil.TokenGrill.Error.InvalidArgs (an argument is not valid),
   io.github.sh02sahil.TokenGrill.Error.ShuttingDown (the service is exiting; a
   later call starts a new one), io.github.sh02sahil.TokenGrill.Error.KeyringUnavailable
-  (see AddAccounts and SaveApiKey) and io.github.sh02sahil.TokenGrill.Error.Internal
-  (a fault of the service, which it writes to its log).
+  (see AddAccounts and SaveApiKey), io.github.sh02sahil.TokenGrill.Error.TerminalUnavailable
+  (see OpenSignIn) and io.github.sh02sahil.TokenGrill.Error.Internal (a fault of
+  the service, which it writes to its log).
+  OpenSignIn(account_id) opens the CLI login of the account ("signIn" of its
+  snapshot) in the user's terminal. The service takes the command from its own
+  fixed table. If no terminal opens, the call fails with TerminalUnavailable.
   ImportAccounts returns {"schema": 1, "imported": n, "refused": b}. "refused" is
   true when the service did not take the values and does not hold them (it has
   accounts, or it imported other 0.4 values before); the caller then keeps its
@@ -86,6 +92,9 @@ export const INTERFACE_XML = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS O
     <method name="CredentialState">
       <arg name="account_id" type="s" direction="in"/>
       <arg name="state" type="s" direction="out"/>
+    </method>
+    <method name="OpenSignIn">
+      <arg name="account_id" type="s" direction="in"/>
     </method>
     <method name="SaveApiKey">
       <arg name="account_id" type="s" direction="in"/>

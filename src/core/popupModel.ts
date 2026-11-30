@@ -1,11 +1,10 @@
 import {activeProvider, formatTokenCount} from './display.js';
 import {formatText, type Translator} from './i18n.js';
 import {displayPath} from './paths.js';
-import {providerMetadata} from './providerMetadata.js';
+import {hasLoginCommand, loginCommand, providerMetadata} from './providerMetadata.js';
 import {serviceMessage} from './serviceMessages.js';
-import {hasLoginCommand, loginCommand, signInCommand} from './signIn.js';
 import {durationUntil, formatDuration, resetText} from './timeMath.js';
-import type {HistoryMetrics, ProviderInstance, ProviderKind, ProviderRuntimeState, ProviderSnapshot, UsageWindow} from './types.js';
+import type {HistoryMetrics, ProviderInstance, ProviderKind, ProviderRuntimeState, ProviderSnapshot, SignInView, UsageWindow} from './types.js';
 
 interface ChooserAccount {
     id: string;
@@ -152,13 +151,12 @@ export function historySummary(tr: Translator, metrics: HistoryMetrics): string 
     return formatText(_('Today %s tokens - 30 days %s tokens - about $%s at API prices'), today, month, metrics.monthCost.toFixed(2));
 }
 
-type HintInstance = Pick<ProviderInstance, 'kind' | 'app' | 'accountHome'>;
+type HintInstance = Pick<ProviderInstance, 'kind' | 'app'>;
 
-function withSignInHint(tr: Translator, {kind, app, accountHome}: HintInstance, homeIsDefault: boolean, message: string): string {
+function withSignInHint(tr: Translator, {kind, app}: HintInstance, signIn: SignInView | null, message: string): string {
     const {_} = tr;
-    const command = signInCommand({app, accountHome}, homeIsDefault);
-    if (command?.home)
-        return formatText(_('%s Run %s with %s set to %s.'), message, command.login, command.home.variable, displayPath(command.home.path));
+    if (signIn?.home)
+        return formatText(_('%s Run %s with %s set to %s.'), message, signIn.login, signIn.home.variable, displayPath(signIn.home.path));
     if (app === 'opencode')
         return formatText(_('%s Open OpenCode and sign in again.'), message);
     if (app === 'copilot-cli')
@@ -180,7 +178,7 @@ function withSignInHint(tr: Translator, {kind, app, accountHome}: HintInstance, 
 
 export function errorText(
     tr: Translator,
-    snapshot: Pick<ProviderSnapshot, 'errorInfo' | 'homeIsDefault'> | null,
+    snapshot: Pick<ProviderSnapshot, 'errorInfo' | 'signIn'> | null,
     instance: HintInstance
 ): string | null {
     const {_} = tr;
@@ -190,7 +188,7 @@ export function errorText(
     const message = serviceMessage(tr, info);
     switch (info.recovery) {
     case 'reauthenticate':
-        return withSignInHint(tr, instance, snapshot.homeIsDefault, message);
+        return withSignInHint(tr, instance, snapshot.signIn, message);
     case 'retry':
         return formatText(_('%s Try again later.'), message);
     default:
