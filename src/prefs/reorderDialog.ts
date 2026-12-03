@@ -26,9 +26,9 @@ export class ReorderDialog extends Adw.Dialog {
         GObject.registerClass({GTypeName: 'TokenGrillReorderDialog'}, this);
     }
 
-    _providers: ProviderInstance[];
-    _extensionPath: string;
-    _list: Gtk.ListBox;
+    private _providers: ProviderInstance[];
+    private readonly _extensionPath: string;
+    private readonly _list: Gtk.ListBox;
 
     constructor(providers: ProviderInstance[], extensionPath: string, onSave: (providers: ProviderInstance[]) => void) {
         super({title: _('Reorder Accounts'), content_width: 520, content_height: 560});
@@ -60,14 +60,15 @@ export class ReorderDialog extends Adw.Dialog {
         this._render();
     }
 
-    _render(): void {
+    private _render(): void {
         this._list.remove_all();
         const last = this._providers.length - 1;
         this._providers.forEach((provider, index) => {
             const {label} = providerMetadata(provider.kind);
             const row = new Adw.ActionRow({
+                use_markup: false,
                 title: provider.displayName,
-                subtitle: provider.enabled ? label : formatText(_('%s · Disabled'), label),
+                subtitle: provider.enabled ? label : formatText(_('%s - Disabled'), label),
             });
             row.add_prefix(new Gtk.Image({icon_name: 'list-drag-handle-symbolic'}));
             row.add_prefix(providerIcon(this._extensionPath, provider.kind));
@@ -92,7 +93,7 @@ export class ReorderDialog extends Adw.Dialog {
         });
     }
 
-    _move(providerId: string, requestedIndex: number): void {
+    private _move(providerId: string, requestedIndex: number): void {
         const provider = this._providers.find(item => item.id === providerId);
         if (!provider)
             return;
@@ -102,18 +103,11 @@ export class ReorderDialog extends Adw.Dialog {
         this._render();
     }
 
-    _drop(providerId: string, targetId: string, after: boolean): void {
+    private _drop(providerId: string, targetId: string, after: boolean): void {
         if (providerId === targetId)
             return;
-        const provider = this._providers.find(item => item.id === providerId);
-        if (!provider)
-            return;
-        const remaining = this._providers.filter(item => item.id !== providerId);
-        const targetIndex = remaining.findIndex(item => item.id === targetId);
-        if (targetIndex < 0)
-            return;
-        remaining.splice(targetIndex + (after ? 1 : 0), 0, provider);
-        this._providers = remaining;
-        this._render();
+        const targetIndex = this._providers.filter(item => item.id !== providerId).findIndex(item => item.id === targetId);
+        if (targetIndex >= 0)
+            this._move(providerId, targetIndex + (after ? 1 : 0));
     }
 }

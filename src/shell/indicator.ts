@@ -9,6 +9,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {activeProvider} from '../core/display.js';
 import {accountGroups, type ChooserGroup} from '../core/popupModel.js';
+import type {ClientStatus} from '../core/serviceState.js';
 import {topBarGroups} from '../core/topBar.js';
 import type {
     PanelDisplayStyle,
@@ -18,8 +19,9 @@ import type {
     ProviderRuntimeState,
     ProviderSnapshot,
 } from '../core/types.js';
-import {accentDot, providerIcon} from './accountChip.js';
+import {accentDot, attentionIcon, providerIcon} from './accountChip.js';
 import {InfoItem, ProviderDetail, StaticMenuItem} from './providerCard.js';
+import {ServiceCard} from './serviceCard.js';
 import {createToggleGroup, type ToggleItem, type ToggleSegment} from './toggleGroup.js';
 import {createTopBarEntry, entryDescription} from './topBar.js';
 
@@ -30,11 +32,15 @@ export interface IndicatorController {
     selectService(kind: ProviderKind): void;
     toggleLimit(providerId: string, key: string): void;
     setAutomatic(providerId: string, on: boolean): void;
+    setRenewSignIn(providerId: string, on: boolean): void;
+    signIn(providerId: string): void;
     openPreferences(): void;
     setPaused(paused: boolean): void;
+    checkService(): void;
 }
 
-export interface IndicatorState {
+interface IndicatorState {
+    service: ClientStatus;
     providers: ProviderInstance[];
     snapshots: Map<string, ProviderSnapshot>;
     runtimeStates: Map<string, ProviderRuntimeState>;
@@ -45,10 +51,10 @@ export interface IndicatorState {
     paused: boolean;
 }
 
-// Owned children of the panel button and its menu; they are destroyed with it.
 interface IndicatorParts {
     panelBox: St.BoxLayout;
     menuBox: St.BoxLayout;
+    serviceCard: ServiceCard;
     chooser: ChooserItem;
     accountMenu: PopupMenu.PopupSubMenuMenuItem;
     chooserSeparator: PopupMenu.PopupSeparatorMenuItem;
@@ -58,10 +64,8 @@ interface IndicatorParts {
     automatic: PopupMenu.PopupSwitchMenuItem;
 }
 
-// Three short account names fit per row; longer names get two so they stay readable.
 const SHORT_NAME_LENGTH = 9;
 
-// Light text on the menu means a dark shell style.
 function hasLightText(actor: St.Widget): boolean {
     const color = actor.get_theme_node().get_foreground_color();
     return (0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue) / 255 >= 0.5;
@@ -71,12 +75,13 @@ function toggleContent(): St.BoxLayout {
     return new St.BoxLayout({style_class: 'tokengrill-toggle-content', x_align: Clutter.ActorAlign.CENTER});
 }
 
-function attentionIcon(): St.Icon {
-    return new St.Icon({icon_name: 'dialog-warning-symbolic', icon_size: 12, y_align: Clutter.ActorAlign.CENTER});
+function setStyleClass(actor: St.Widget, name: string, on: boolean): void {
+    if (on)
+        actor.add_style_class_name(name);
+    else
+        actor.remove_style_class_name(name);
 }
 
-// A plain menu item that runs its action and keeps the menu open, so progress
-// stays visible after "Refresh All Accounts".
 class StayOpenMenuItem extends PopupMenu.PopupMenuItem {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillStayOpenMenuItem'}, this);
@@ -95,8 +100,6 @@ class StayOpenMenuItem extends PopupMenu.PopupMenuItem {
     }
 }
 
-// Providers form a libadwaita-style toggle group; a provider's accounts use the
-// flat variant below it.
 class ChooserItem extends StaticMenuItem {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillChooserItem'}, this);
@@ -122,8 +125,6 @@ class ChooserItem extends StaticMenuItem {
         const selectedAccount = selectedGroup?.accounts.find(account => account.selected);
         if (selectedGroup && selectedAccount)
             this._lastByKind.set(selectedGroup.kind, selectedAccount.id);
-        // Rebuild only when something visible changed, so keyboard focus survives
-        // the frequent refresh-progress updates.
         const key = JSON.stringify([groups, showAccounts]);
         if (key === this._key)
             return;
@@ -141,7 +142,7 @@ class ChooserItem extends StaticMenuItem {
                 content.add_child(accentDot(account, 8));
                 content.add_child(new St.Label({text: account.shortName, y_align: Clutter.ActorAlign.CENTER}));
                 if (account.attention)
-                    content.add_child(attentionIcon());
+                    content.add_child(attentionIcon(12));
                 const names = account.attention ? [account.displayName, _('needs attention')] : [account.displayName];
                 return {
                     id: `account:${account.id}`,
@@ -171,10 +172,10 @@ class ChooserItem extends StaticMenuItem {
             }));
         }
         if (group.attention)
-            content.add_child(attentionIcon());
+            content.add_child(attentionIcon(12));
         const names = [group.label];
-        const detail = count > 1 ? ngettext('%d account', '%d accounts', count).format(count) : group.accounts[0]?.displayName;
-        if (detail && detail !== group.label)
+        const detail = count > 1 ? ngettext('%d account', '%d accounts', count).format(count) : group.accounts[0]!.displayName;
+        if (detail !== group.label)
             names.push(detail);
         if (group.attention)
             names.push(_('needs attention'));
@@ -185,9 +186,7 @@ class ChooserItem extends StaticMenuItem {
             accessibleName: names.join(', '),
             onActivate: () => {
                 const remembered = group.accounts.find(account => account.id === this._lastByKind.get(group.kind));
-                const account = remembered ?? group.accounts[0];
-                if (account)
-                    this._onSelect(account.id);
+                this._onSelect((remembered ?? group.accounts[0]!).id);
             },
         };
     }
@@ -223,18 +222,15 @@ export class TokenGrillIndicator extends PanelMenu.Button {
         const menuBox = menu.box;
         menuBox.add_style_class_name('tokengrill-menu');
 
+        const serviceCard = new ServiceCard(() => controller.checkService());
+        menu.addMenuItem(serviceCard);
         const chooser = new ChooserItem(extensionPath, id => controller.selectProvider(id));
         menu.addMenuItem(chooser);
-        // The account list as a submenu, when the account picker is set to a dropdown.
         const accountMenu = new PopupMenu.PopupSubMenuMenuItem('', false);
         menu.addMenuItem(accountMenu);
         const chooserSeparator = new PopupMenu.PopupSeparatorMenuItem();
         menu.addMenuItem(chooserSeparator);
-        const detail = new ProviderDetail(extensionPath, {
-            refresh: provider => controller.refreshProvider(provider.id),
-            toggleLimit: (provider, key) => controller.toggleLimit(provider.id, key),
-            setAutomatic: (provider, on) => controller.setAutomatic(provider.id, on),
-        });
+        const detail = new ProviderDetail(extensionPath, controller);
         menu.addMenuItem(detail);
         const empty = new InfoItem();
         empty.setText(_('No accounts yet. Add one in Preferences.'));
@@ -246,10 +242,9 @@ export class TokenGrillIndicator extends PanelMenu.Button {
         automatic.connectObject('toggled', (_item: PopupMenu.PopupSwitchMenuItem, state: boolean) => controller.setPaused(!state), automatic);
         menu.addMenuItem(automatic);
         if (Main.sessionMode.allowSettings)
-            menu.addAction(_('Preferences…'), () => controller.openPreferences());
-        this._ui = {panelBox, menuBox, chooser, accountMenu, chooserSeparator, detail, empty, refreshAll, automatic};
+            menu.addAction(_('Preferences...'), () => controller.openPreferences());
+        this._ui = {panelBox, menuBox, serviceCard, chooser, accountMenu, chooserSeparator, detail, empty, refreshAll, automatic};
         this._controller = controller;
-        // Opening the menu from a service's entry shows that service.
         this._openStateId = menu.connect('open-state-changed', (_menu, open) => {
             const hovered = [...this._entries].find(([, entry]) => entry.hover);
             if (open && hovered)
@@ -260,24 +255,11 @@ export class TokenGrillIndicator extends PanelMenu.Button {
         this._themeChangedId = this._themeContext.connect('changed', () => this._updateThemeClasses());
     }
 
-    // St has no currentColor, so the toggle tints and meter colours in
-    // stylesheet.css are chosen per shell style from the actual text colour of
-    // the menu and of the panel.  Theme nodes exist
-    // only on stage, so this runs from update() once the menu has been added.
     private _updateThemeClasses(): void {
         const {menuBox, panelBox} = this._ui!;
-        if (hasLightText(panelBox))
-            panelBox.remove_style_class_name('tokengrill-light');
-        else
-            panelBox.add_style_class_name('tokengrill-light');
-        if (hasLightText(menuBox))
-            menuBox.remove_style_class_name('tokengrill-light');
-        else
-            menuBox.add_style_class_name('tokengrill-light');
-        if (St.Settings.get().high_contrast)
-            menuBox.add_style_class_name('tokengrill-high-contrast');
-        else
-            menuBox.remove_style_class_name('tokengrill-high-contrast');
+        setStyleClass(panelBox, 'tokengrill-light', !hasLightText(panelBox));
+        setStyleClass(menuBox, 'tokengrill-light', !hasLightText(menuBox));
+        setStyleClass(menuBox, 'tokengrill-high-contrast', St.Settings.get().high_contrast);
     }
 
     update(state: IndicatorState): void {
@@ -310,9 +292,12 @@ export class TokenGrillIndicator extends PanelMenu.Button {
     }
 
     private _renderMenu(state: IndicatorState): void {
-        const {chooser, chooserSeparator, detail, empty, refreshAll, automatic} = this._ui!;
-        const current = activeProvider(state.providers, state.activeProviderId);
-        const groups = accountGroups(state.providers, current?.id ?? '', state.snapshots);
+        const {serviceCard, chooser, chooserSeparator, detail, empty, refreshAll, automatic} = this._ui!;
+        const connected = state.service === 'connected';
+        serviceCard.update(state.service);
+        const accounts = connected || serviceCard.failure === 'not-responding' || serviceCard.failure === null ? state.providers : [];
+        const current = activeProvider(accounts, state.activeProviderId);
+        const groups = accountGroups(accounts, current?.id ?? '', state.snapshots);
         const dropdown = state.accountPicker === 'dropdown';
         chooser.visible = groups.length > 1 || groups.some(group => group.accounts.length > 1);
         chooserSeparator.visible = chooser.visible;
@@ -322,16 +307,17 @@ export class TokenGrillIndicator extends PanelMenu.Button {
         const snapshot = current ? state.snapshots.get(current.id) ?? null : null;
         const runtime = current ? state.runtimeStates.get(current.id) ?? null : null;
         detail.update(current, snapshot, state.mode, runtime);
+        detail.setDimmed(!connected);
 
         const hasProviders = current !== null;
-        empty.visible = !hasProviders;
+        empty.visible = connected && !hasProviders;
         const busy = [...state.runtimeStates.values()].filter(runtimeState => runtimeState.phase !== 'idle').length;
-        refreshAll.visible = hasProviders;
+        refreshAll.visible = connected && hasProviders;
         refreshAll.label.set_text(busy
-            ? ngettext('Refreshing %d Account…', 'Refreshing %d Accounts…', busy).format(busy)
+            ? ngettext('Refreshing %d Account...', 'Refreshing %d Accounts...', busy).format(busy)
             : _('Refresh All Accounts'));
         refreshAll.setSensitive(busy === 0);
-        automatic.visible = hasProviders;
+        automatic.visible = connected && hasProviders;
         automatic.setToggleState(!state.paused);
     }
 
@@ -352,7 +338,7 @@ export class TokenGrillIndicator extends PanelMenu.Button {
             item.insert_child_at_index(accentDot(account, 8), 1);
             item.setOrnament(account.selected ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
             if (account.attention)
-                item.add_child(attentionIcon());
+                item.add_child(attentionIcon(12));
             item.connectObject('activate', () => this._controller!.selectProvider(account.id), item);
             accountMenu.menu.addMenuItem(item);
         }

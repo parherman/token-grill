@@ -1,96 +1,75 @@
-import type {AccentColor, AccountApp, CanonicalQuotaWindow, ProviderKind, QuotaWindowPreference} from './types.js';
+import type {AccountApp, CanonicalQuotaWindow, ProviderInstance, ProviderKind} from './types.js';
 
-export interface ProviderMetadata {
+interface ProviderMetadata {
     label: string;
-    defaultAccent: AccentColor;
-    iconFile: string;
     quotaWindows: CanonicalQuotaWindow[];
-    defaultQuotaWindow: QuotaWindowPreference;
     localHistorySupported: boolean;
-    // The apps an account can be read from; the first is the default.
     apps: readonly [AccountApp, ...AccountApp[]];
     measure: 'limits' | 'balance';
 }
 
-export const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
+const PROVIDER_METADATA: Record<ProviderKind, ProviderMetadata> = {
     codex: {
         label: 'Codex',
-        defaultAccent: 'green',
-        iconFile: 'codex-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly'],
-        defaultQuotaWindow: 'automatic',
         localHistorySupported: true,
         apps: ['codex-cli', 'opencode'],
         measure: 'limits',
     },
     claude: {
         label: 'Claude',
-        defaultAccent: 'orange',
-        iconFile: 'claude-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly'],
-        defaultQuotaWindow: 'automatic',
         localHistorySupported: true,
         apps: ['claude-code', 'opencode'],
         measure: 'limits',
     },
     kiro: {
         label: 'Kiro',
-        defaultAccent: 'purple',
-        iconFile: 'kiro-symbolic.svg',
         quotaWindows: ['monthly'],
-        defaultQuotaWindow: 'monthly',
         localHistorySupported: false,
         apps: ['kiro-cli'],
         measure: 'limits',
     },
     antigravity: {
         label: 'Antigravity',
-        defaultAccent: 'teal',
-        iconFile: 'antigravity-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly'],
-        defaultQuotaWindow: 'automatic',
         localHistorySupported: false,
         apps: ['antigravity'],
         measure: 'limits',
     },
     copilot: {
         label: 'Copilot',
-        defaultAccent: 'slate',
-        iconFile: 'copilot-symbolic.svg',
         quotaWindows: ['monthly'],
-        defaultQuotaWindow: 'monthly',
         localHistorySupported: false,
         apps: ['github-cli', 'copilot-cli', 'opencode'],
         measure: 'limits',
     },
     'opencode-go': {
         label: 'OpenCode Go',
-        defaultAccent: 'yellow',
-        iconFile: 'opencode-go-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly', 'monthly'],
-        defaultQuotaWindow: 'automatic',
         localHistorySupported: false,
         apps: ['opencode'],
         measure: 'limits',
     },
-    'deepseek': {
+    deepseek: {
         label: 'DeepSeek',
-        defaultAccent: 'blue',
-        iconFile: 'deepseek-symbolic.svg',
         quotaWindows: [],
-        defaultQuotaWindow: 'automatic',
         localHistorySupported: false,
         apps: ['keyring', 'opencode', 'claude-settings'],
         measure: 'balance',
     },
-    'kimi': {
+    kimi: {
         label: 'Kimi Code',
-        defaultAccent: 'pink',
-        iconFile: 'kimi-symbolic.svg',
         quotaWindows: ['five-hour', 'weekly', 'monthly'],
-        defaultQuotaWindow: 'automatic',
         localHistorySupported: false,
         apps: ['kimi-cli', 'opencode'],
+        measure: 'limits',
+    },
+    cursor: {
+        label: 'Cursor',
+        quotaWindows: ['monthly'],
+        localHistorySupported: false,
+        apps: ['cursor', 'cursor-agent'],
         measure: 'limits',
     },
 };
@@ -99,6 +78,35 @@ export function providerMetadata(kind: ProviderKind): ProviderMetadata {
     return PROVIDER_METADATA[kind];
 }
 
+// What the hints tell the user to type. The service opens these logins in a terminal itself.
+const LOGIN_COMMANDS = {
+    'codex-cli': 'codex login',
+    'claude-code': 'claude auth login',
+    'github-cli': 'gh auth login',
+    'kiro-cli': 'kiro-cli login',
+    'cursor-agent': 'agent login',
+    opencode: 'opencode auth login',
+    'copilot-cli': 'copilot',
+    'kimi-cli': 'kimi login',
+} satisfies Partial<Record<AccountApp, string>>;
+
+type LoginApp = keyof typeof LOGIN_COMMANDS;
+
+export function hasLoginCommand(app: AccountApp): app is LoginApp {
+    return Object.hasOwn(LOGIN_COMMANDS, app);
+}
+
+export function loginCommand(app: LoginApp): string {
+    return LOGIN_COMMANDS[app];
+}
+
+export function canRenewSignIn({kind, app}: Pick<ProviderInstance, 'kind' | 'app'>): boolean {
+    return (kind === 'claude' && app === 'claude-code') ||
+        (kind === 'codex' && app === 'codex-cli') ||
+        (kind === 'antigravity' && app === 'antigravity') ||
+        (kind === 'kiro' && app === 'kiro-cli');
+}
+
 export function providerIconFile(kind: ProviderKind): string {
-    return providerMetadata(kind).iconFile;
+    return `${kind}-symbolic.svg`;
 }

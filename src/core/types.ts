@@ -1,13 +1,10 @@
-export type ProviderKind = 'codex' | 'claude' | 'kiro' | 'antigravity' | 'copilot' | 'opencode-go' | 'deepseek' | 'kimi';
+export type ProviderKind = 'codex' | 'claude' | 'kiro' | 'antigravity' | 'copilot' | 'opencode-go' | 'deepseek' | 'kimi' | 'cursor';
 export type AccentColor = 'blue' | 'teal' | 'green' | 'yellow' | 'orange' | 'red' | 'pink' | 'purple' | 'slate';
-// A palette name, or a colour the user picked as #rrggbb.
 export type AccentValue = AccentColor | `#${string}`;
-// The app whose sign-in an account reads.
-export type AccountApp = 'codex-cli' | 'claude-code' | 'kiro-cli' | 'antigravity' | 'opencode' | 'github-cli' | 'copilot-cli' | 'keyring' | 'claude-settings' | 'kimi-cli';
-export type QuotaWindowPreference = 'automatic' | 'five-hour' | 'weekly' | 'monthly';
+export type AccountApp = 'codex-cli' | 'claude-code' | 'kiro-cli' | 'antigravity' | 'opencode' | 'github-cli' | 'copilot-cli' | 'keyring' | 'claude-settings' | 'kimi-cli' | 'cursor' | 'cursor-agent';
 export type PanelPercentageMode = 'remaining' | 'used';
 export type PanelDisplayStyle = 'text' | 'ring' | 'bar';
-export type ConnectionState = 'unknown' | 'ready' | 'local' | 'stale' | 'error' | 'disabled';
+type ConnectionState = 'unknown' | 'ready' | 'local' | 'stale' | 'error' | 'disabled';
 export type CanonicalQuotaWindow = 'five-hour' | 'weekly' | 'monthly' | 'other';
 export type ProviderErrorCode =
     | 'auth-missing'
@@ -21,19 +18,28 @@ export type ProviderErrorCode =
     | 'rate-limited'
     | 'http'
     | 'response-shape'
-    | 'local-history';
-export type RefreshPhase = 'idle' | 'queued' | 'fetching-limits' | 'fetching-reset-credits' | 'scanning-history';
-export type RefreshOutcome = 'changed' | 'unchanged' | 'partial' | 'failed';
-export type RefreshSource = 'limits' | 'reset-credits' | 'history';
-export type SourceResult = 'success' | 'failed';
+    | 'local-history'
+    | 'internal';
+type RefreshPhase = 'idle' | 'queued' | 'fetching-limits' | 'fetching-reset-credits' | 'scanning-history';
+type RefreshOutcome = 'changed' | 'unchanged' | 'partial' | 'failed';
+type RefreshSource = 'limits' | 'reset-credits' | 'history';
+type SourceResult = 'success' | 'failed';
+type Recovery = 'retry' | 'reauthenticate' | 'edit-provider' | 'none';
+export type PaceLevel = 'high' | 'on-track' | 'low';
+type AlertKind = 'milestone' | 'low-balance' | 'test';
 
-export interface ProviderErrorInfo {
+export interface ErrorInfo {
     code: ProviderErrorCode;
-    message: string;
-    recovery: 'retry' | 'reauthenticate' | 'edit-provider' | 'none';
+    messageId: string;
+    params: Record<string, string>;
+    recovery: Recovery;
 }
 
-// What the top bar shows for an account: the most pressing limit, or the ticked ones.
+export interface PaceState {
+    state: PaceLevel;
+    runsOutAt: number | null;
+}
+
 export interface TopBarSelection {
     automatic: boolean;
     limits: string[];
@@ -60,6 +66,21 @@ export interface ProviderInstance {
     localHistoryEnabled: boolean;
     topBar: TopBarSelection;
     lowBalance: number | null;
+    showPace: boolean;
+    renewSignIn: boolean;
+}
+
+export type AccountDraft = Pick<ProviderInstance, 'kind' | 'app' | 'accountHome' | 'displayName'> & {apiKey?: string};
+
+type CandidateStatus = 'ready' | 'already-added' | 'nothing-to-track' | 'uses-other-app';
+
+export interface Candidate {
+    kind: ProviderKind | null;
+    app: AccountApp;
+    accountHome: string;
+    label: string;
+    status: CandidateStatus;
+    duplicateOf: string | null;
 }
 
 export interface UsageWindow {
@@ -70,7 +91,23 @@ export interface UsageWindow {
     limit: number | null;
     percent: number | null;
     resetAt: number | null;
+    startsWithNextMessage?: true;
+    durationSeconds: number | null;
     unit: 'credits' | null;
+}
+
+export interface SnapshotWindow extends UsageWindow {
+    key: string;
+    pace: PaceState | null;
+}
+
+type HistoryState = 'unsupported' | 'off' | 'waiting' | 'updating' | 'failed' | 'ready';
+
+export interface HistoryMetrics {
+    state: HistoryState;
+    todayTokens: number;
+    monthTokens: number;
+    monthCost: number | null;
 }
 
 export interface LimitResetCredit {
@@ -83,10 +120,10 @@ export interface LimitResetCreditSummary {
     credits: LimitResetCredit[];
     fetchedAt: number;
     stale: boolean;
-    error: ProviderErrorInfo | null;
+    error: ErrorInfo | null;
 }
 
-export interface TokenTotals {
+interface TokenTotals {
     input: number;
     output: number;
     cachedInput: number;
@@ -99,11 +136,10 @@ export interface ProviderSnapshot {
     providerId: string;
     state: ConnectionState;
     lastUpdated: number | null;
-    error: string | null;
-    errorInfo: ProviderErrorInfo | null;
+    errorInfo: ErrorInfo | null;
     plan: string | null;
     account: string | null;
-    windows: UsageWindow[];
+    windows: SnapshotWindow[];
     balance: Balance | null;
     totals: TokenTotals;
     todayTotals: TokenTotals;
@@ -113,6 +149,17 @@ export interface ProviderSnapshot {
     quotaFetchedAt: number | null;
     localHistoryUpdatedAt: number | null;
     resetCredits: LimitResetCreditSummary | null;
+    pace: PaceState | null;
+    shownLimits: string[];
+    history: HistoryMetrics;
+    homeIsDefault: boolean;
+    signIn: SignInView | null;
+}
+
+// The CLI login that the service opens in a terminal for the account.
+export interface SignInView {
+    login: string;
+    home: {variable: string; path: string} | null;
 }
 
 export interface ProviderRuntimeState {
@@ -122,65 +169,40 @@ export interface ProviderRuntimeState {
     sources: Record<RefreshSource, SourceResult | null>;
 }
 
-export interface UsageEvent {
-    capturedAt: number;
-    model: string | null;
-    totals: TokenTotals;
+export interface Settings {
+    refreshIntervalSeconds: number;
+    alertsEnabled: boolean;
+    alertStepPercent: number;
+    journalDiagnostics: boolean;
 }
 
-export interface AggregateBucket {
-    providerId: string;
-    date: string;
-    model: string;
-    totals: TokenTotals;
+export interface ServiceState {
+    schema: 1;
+    apiVersion: number;
+    serviceVersion: string;
+    paused: boolean;
+    settings: Settings;
+    accounts: ProviderInstance[];
+    snapshots: Record<string, ProviderSnapshot>;
+    runtime: Record<string, ProviderRuntimeState>;
 }
 
-export interface FileCheckpoint {
-    providerId: string;
-    path: string;
-    size: number;
-    mtime: number;
-    offset: number;
-    parserVersion: number;
+export interface ImportResult {
+    imported: number;
+    refused: boolean;
 }
 
-export interface ProviderPaths {
-    authFile: string;
-    historyDirectories: string[];
+export interface Alert {
+    schema: 1;
+    kind: AlertKind;
+    accountId: string;
+    window: UsageWindow | null;
+    fraction: number | null;
+    balance: Balance | null;
+    lowBalance: number | null;
+    at: number;
 }
 
-export const EMPTY_TOTALS: TokenTotals = {
-    input: 0,
-    output: 0,
-    cachedInput: 0,
-    cacheWrite: 0,
-    reasoning: 0,
-    total: 0,
-};
-
-// The limit key of a prepaid balance shown as a meter.
 export const BALANCE_KEY = 'balance';
 
 export const ACCENTS: AccentColor[] = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate'];
-
-export function emptySnapshot(providerId: string): ProviderSnapshot {
-    return {
-        providerId,
-        state: 'unknown',
-        lastUpdated: null,
-        error: null,
-        errorInfo: null,
-        plan: null,
-        account: null,
-        windows: [],
-        balance: null,
-        totals: {...EMPTY_TOTALS},
-        todayTotals: {...EMPTY_TOTALS},
-        monthTotals: {...EMPTY_TOTALS},
-        todayCost: null,
-        monthCost: null,
-        quotaFetchedAt: null,
-        localHistoryUpdatedAt: null,
-        resetCredits: null,
-    };
-}

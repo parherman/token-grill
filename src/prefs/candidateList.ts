@@ -2,12 +2,10 @@ import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import {newProvider} from '../core/config.js';
 import {formatText} from '../core/i18n.js';
 import {displayPath} from '../core/paths.js';
 import {providerMetadata} from '../core/providerMetadata.js';
-import type {ProviderInstance, ProviderKind} from '../core/types.js';
-import type {Candidate} from '../providers/candidates.js';
+import type {AccountDraft, Candidate, ProviderInstance, ProviderKind} from '../core/types.js';
 import {providerIcon} from './widgets.js';
 
 type Addable = Candidate & {kind: ProviderKind};
@@ -24,12 +22,9 @@ function isAddable(candidate: Candidate): candidate is Addable {
 function where(candidate: Addable): string {
     if (candidate.app === 'opencode')
         return _('via OpenCode');
-    // Translators: a service name, then where the sign-in was found.
-    return formatText(_('%s · %s'), providerMetadata(candidate.kind).label, displayPath(candidate.accountHome));
+    return formatText(_('%s - %s'), providerMetadata(candidate.kind).label, displayPath(candidate.accountHome));
 }
 
-// Found sign-ins as check rows: new ones ticked, the same plan as an existing
-// account unticked with a warning, and the rest greyed out with the reason.
 export class CandidateList {
     readonly group: Adw.PreferencesGroup;
     private readonly _rows: CandidateRow[] = [];
@@ -55,23 +50,23 @@ export class CandidateList {
         notify();
     }
 
-    selected(): ProviderInstance[] {
-        return this._rows.filter(row => row.check.active).map(({candidate}) => {
-            const provider = newProvider(candidate.kind, candidate.app, candidate.accountHome);
-            provider.displayName = candidate.label;
-            return provider;
-        });
+    selected(): AccountDraft[] {
+        return this._rows.filter(row => row.check.active).map(({candidate}) => ({
+            kind: candidate.kind,
+            app: candidate.app,
+            accountHome: candidate.accountHome,
+            displayName: candidate.label,
+        }));
     }
 
     private _checkRow(candidate: Addable): Adw.ActionRow {
         const duplicate = candidate.duplicateOf ? this._configured.find(item => item.id === candidate.duplicateOf) ?? null : null;
         const check = new Gtk.CheckButton({active: !duplicate, valign: Gtk.Align.CENTER});
-        const row = new Adw.ActionRow({title: candidate.label, subtitle: where(candidate), activatable_widget: check});
-        // add_prefix() places each widget first, so the check box ends up before the icon.
+        const row = new Adw.ActionRow({title: candidate.label, subtitle: where(candidate), activatable_widget: check, use_markup: false});
         row.add_prefix(providerIcon(this._extensionPath, candidate.kind));
         row.add_prefix(check);
         if (duplicate) {
-            const name = formatText(_('%s · %s'), providerMetadata(duplicate.kind).label, duplicate.displayName);
+            const name = formatText(_('%s - %s'), providerMetadata(duplicate.kind).label, duplicate.displayName);
             row.subtitle = formatText(_('Looks like %s, which you already added'), name);
             row.add_suffix(new Gtk.Image({icon_name: 'dialog-warning-symbolic', css_classes: ['warning']}));
             const choice = new Gtk.Button({label: _('Add Anyway'), valign: Gtk.Align.CENTER});
@@ -88,13 +83,12 @@ export class CandidateList {
     }
 
     private _inactiveRow(candidate: Candidate): Adw.ActionRow {
-        let subtitle = _('API key · nothing to track');
+        let subtitle = _('API key - nothing to track');
         if (candidate.status === 'already-added')
             subtitle = _('Already added');
         else if (candidate.status === 'uses-other-app')
-            // Translators: %s is a service name, such as Kiro.
-            subtitle = formatText(_('Uses the %s app’s own sign-in; add it from there'), candidate.label);
-        const row = new Adw.ActionRow({title: candidate.label, subtitle, sensitive: false});
+            subtitle = formatText(_("Uses the %s app's own sign-in; add it from there"), candidate.label);
+        const row = new Adw.ActionRow({title: candidate.label, subtitle, sensitive: false, use_markup: false});
         if (candidate.kind)
             row.add_prefix(providerIcon(this._extensionPath, candidate.kind));
         return row;

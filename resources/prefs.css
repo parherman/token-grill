@@ -10,38 +10,12 @@
     outline-offset: 2px;
 }
 
-.tokengrill-accent-blue {
-    background: var(--accent-blue);
-}
-
-.tokengrill-accent-teal {
-    background: var(--accent-teal);
-}
-
-.tokengrill-accent-green {
-    background: var(--accent-green);
-}
-
-.tokengrill-accent-yellow {
-    background: var(--accent-yellow);
-}
-
-.tokengrill-accent-orange {
-    background: var(--accent-orange);
-}
-
-.tokengrill-accent-red {
-    background: var(--accent-red);
-}
-
-.tokengrill-accent-pink {
-    background: var(--accent-pink);
-}
-
-.tokengrill-accent-purple {
-    background: var(--accent-purple);
-}
-
-.tokengrill-accent-slate {
-    background: var(--accent-slate);
-}
+.tokengrill-accent-blue { background: var(--accent-blue); }
+.tokengrill-accent-teal { background: var(--accent-teal); }
+.tokengrill-accent-green { background: var(--accent-green); }
+.tokengrill-accent-yellow { background: var(--accent-yellow); }
+.tokengrill-accent-orange { background: var(--accent-orange); }
+.tokengrill-accent-red { background: var(--accent-red); }
+.tokengrill-accent-pink { background: var(--accent-pink); }
+.tokengrill-accent-purple { background: var(--accent-purple); }
+.tokengrill-accent-slate { background: var(--accent-slate); }

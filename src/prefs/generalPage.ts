@@ -4,13 +4,12 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import {readProviders} from '../core/config.js';
 import {formatText} from '../core/i18n.js';
 import {providerMetadata} from '../core/providerMetadata.js';
 import {isShown, topBarSummary} from '../core/topBar.js';
+import type {PrefsContext} from './context.js';
 import {TRANSLATOR} from './translator.js';
-
-const PROVIDERS_KEY = 'provider-instances-json';
+import {bindServiceNumber} from './widgets.js';
 
 interface ToggleRowOptions {
     key: string;
@@ -20,7 +19,7 @@ interface ToggleRowOptions {
 }
 
 function toggleRow(settings: Gio.Settings, {key, title, subtitle, choices}: ToggleRowOptions): Adw.ActionRow {
-    const row = new Adw.ActionRow({title, subtitle});
+    const row = new Adw.ActionRow({title, subtitle, use_markup: false});
     const group = new Adw.ToggleGroup({valign: Gtk.Align.CENTER});
     for (const [name, label] of choices)
         group.add(new Adw.Toggle({name, label}));
@@ -34,13 +33,13 @@ export class GeneralPage extends Adw.PreferencesPage {
         GObject.registerClass({GTypeName: 'TokenGrillGeneralPage'}, this);
     }
 
-    private readonly _settings: Gio.Settings;
+    private readonly _context: PrefsContext;
     private readonly _shown: Adw.PreferencesGroup;
     private _rows: Adw.ActionRow[] = [];
 
-    constructor(settings: Gio.Settings, window: Adw.PreferencesWindow) {
+    constructor(settings: Gio.Settings, context: PrefsContext) {
         super({title: _('General'), icon_name: 'preferences-system-symbolic'});
-        this._settings = settings;
+        this._context = context;
 
         const appearance = new Adw.PreferencesGroup({title: _('Top Bar')});
         appearance.add(toggleRow(settings, {
@@ -55,6 +54,12 @@ export class GeneralPage extends Adw.PreferencesPage {
             subtitle: _('How much of each limit is left, or how much is used'),
             choices: [['remaining', _('Remaining')], ['used', _('Used')]],
         }));
+        appearance.add(toggleRow(settings, {
+            key: 'panel-position',
+            title: _('Position'),
+            subtitle: _('The side of the top bar that Token Grill sits on'),
+            choices: [['left', _('Left')], ['right', _('Right')]],
+        }));
         this.add(appearance);
 
         this._shown = new Adw.PreferencesGroup({
@@ -63,11 +68,7 @@ export class GeneralPage extends Adw.PreferencesPage {
         });
         this.add(this._shown);
         this._updateShown();
-        const changedId = settings.connect(`changed::${PROVIDERS_KEY}`, () => this._updateShown());
-        window.connect('close-request', () => {
-            settings.disconnect(changedId);
-            return false;
-        });
+        context.watch('accounts', () => this._updateShown());
 
         const updates = new Adw.PreferencesGroup({title: _('Updates')});
         const interval = new Adw.SpinRow({
@@ -75,28 +76,27 @@ export class GeneralPage extends Adw.PreferencesPage {
             subtitle: _('Seconds between quota updates'),
             adjustment: new Gtk.Adjustment({lower: 60, upper: 3600, step_increment: 60, page_increment: 300}),
         });
-        settings.bind('refresh-interval-seconds', interval, 'value', Gio.SettingsBindFlags.DEFAULT);
+        bindServiceNumber(context, 'refreshIntervalSeconds', interval);
         updates.add(interval);
         const more = new Adw.ExpanderRow({title: _('More Options')});
         more.add_row(toggleRow(settings, {
             key: 'popup-account-picker',
             title: _('Account Picker in the Popup'),
-            subtitle: _('Show a service’s accounts as buttons or as a list'),
+            subtitle: _("Show a service's accounts as buttons or as a list"),
             choices: [['buttons', _('Buttons')], ['dropdown', _('List')]],
         }));
         updates.add(more);
         this.add(updates);
     }
 
-    // A read-only summary; choosing what the top bar shows happens only in the popup.
     private _updateShown(): void {
         for (const row of this._rows)
             this._shown.remove(row);
-        const shown = readProviders(this._settings).filter(provider => provider.enabled && isShown(provider));
+        const shown = this._context.accounts.filter(provider => provider.enabled && isShown(provider));
         this._rows = shown.map(provider => new Adw.ActionRow({
-            // Translators: a service name, then the account name.
-            title: formatText(_('%s · %s'), providerMetadata(provider.kind).label, provider.displayName),
-            subtitle: topBarSummary(TRANSLATOR, provider.topBar),
+            use_markup: false,
+            title: formatText(_('%s - %s'), providerMetadata(provider.kind).label, provider.displayName),
+            subtitle: topBarSummary(TRANSLATOR, provider.topBar, this._context.windows(provider.id)),
         }));
         if (!this._rows.length)
             this._rows = [new Adw.ActionRow({title: _('Nothing Is Shown'), subtitle: _('Check a limit in the popup to show it')})];
