@@ -1,4 +1,7 @@
 import math
+import time
+
+import pytest
 
 from tokengrill.core.json_util import (
     clamp_fraction,
@@ -91,8 +94,15 @@ def test_to_number_rejects_non_ascii_digits() -> None:
     assert to_number("1" + chr(0x663)) is None
 
 
-def test_a_local_time_at_the_edge_of_the_calendar_is_no_time() -> None:
-    assert to_epoch_ms("0001-01-01T00:00:00") is None
-    assert to_epoch_ms("9999-12-31T23:59:59") is None
-    assert to_epoch_ms("9999-12-31 23:59:59") is None
-    assert to_epoch_ms("9999-12-31T23:59:59+00:00") == 253_402_300_799_000
+def test_a_local_time_at_the_edge_of_the_calendar_is_no_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    try:
+        with monkeypatch.context() as zone:
+            # UTC-01 puts the last local time outside the UTC calendar.
+            zone.setenv("TZ", "UTC+01")
+            time.tzset()
+            assert to_epoch_ms("0001-01-01T00:00:00") is None
+            assert to_epoch_ms("9999-12-31T23:59:59") is None
+            assert to_epoch_ms("9999-12-31 23:59:59") is None
+            assert to_epoch_ms("9999-12-31T23:59:59+00:00") == 253_402_300_799_000
+    finally:
+        time.tzset()
