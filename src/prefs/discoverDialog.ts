@@ -4,14 +4,11 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {gettext as _, ngettext} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import {isCancellation} from '../core/gio.js';
 import {formatText} from '../core/i18n.js';
-import type {ProviderInstance} from '../core/types.js';
 import {CandidateList} from './candidateList.js';
-import {findAllCandidates} from './sources.js';
+import type {PrefsContext} from './context.js';
+import {addAccounts} from './widgets.js';
 
-// Every supported app at once, ending with "Show in top bar?": ticked accounts
-// are added and shown, unticked ones are not added at all.
 export class DiscoverDialog extends Adw.Dialog {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillDiscoverDialog'}, this);
@@ -19,7 +16,7 @@ export class DiscoverDialog extends Adw.Dialog {
 
     private readonly _cancellable = new Gio.Cancellable();
 
-    constructor(configured: ProviderInstance[], extensionPath: string, onAdd: (providers: ProviderInstance[]) => void) {
+    constructor(context: PrefsContext) {
         super({title: _('Discover Accounts'), content_width: 520, content_height: 600});
         this.connect('closed', () => this._cancellable.cancel());
 
@@ -36,33 +33,31 @@ export class DiscoverDialog extends Adw.Dialog {
         toolbar.add_top_bar(header);
         this.set_child(toolbar);
 
-        findAllCandidates(configured, this._cancellable).then(candidates => {
-            const list = new CandidateList(candidates, configured, extensionPath, _('Ticked accounts are added and shown in the top bar'));
-            if (!list.addable) {
-                stack.add_named(new Adw.StatusPage({
-                    title: _('No New Accounts Found'),
-                    description: candidates.length
-                        ? _('Every account signed in on this computer is already in Token Grill')
-                        : _('Sign in with one of the supported apps, then try again'),
-                    icon_name: 'system-search-symbolic',
-                }), 'empty');
-                stack.visible_child_name = 'empty';
-                cancel.label = _('Close');
-                return;
-            }
-            list.group.title = formatText(ngettext('Found %d New Account', 'Found %d New Accounts', list.addable), list.addable);
-            done.visible = true;
-            done.connect('clicked', () => {
-                onAdd(list.selected());
-                this.close();
-            });
-            const page = new Adw.PreferencesPage();
-            page.add(list.group);
-            stack.add_named(page, 'found');
-            stack.visible_child_name = 'found';
-        }).catch(error => {
-            if (!isCancellation(error))
-                logError(error, 'Token Grill');
+        const cancellable = this._cancellable;
+        context.request(client => client.discover(''), {
+            done: candidates => {
+                const list = new CandidateList(candidates, context.accounts, context.extensionPath, _('Checked accounts are added and shown in the top bar'));
+                if (!list.addable) {
+                    stack.add_named(new Adw.StatusPage({
+                        title: _('No New Accounts Found'),
+                        description: candidates.length
+                            ? _('Every account signed in on this computer is already in Token Grill')
+                            : _('Sign in with one of the supported apps, then try again'),
+                        icon_name: 'system-search-symbolic',
+                    }), 'empty');
+                    stack.visible_child_name = 'empty';
+                    cancel.label = _('Close');
+                    return;
+                }
+                list.group.title = formatText(ngettext('Found %d New Account', 'Found %d New Accounts', list.addable), list.addable);
+                done.visible = true;
+                done.connect('clicked', () => addAccounts(this, context, list.selected(), done, cancellable));
+                const page = new Adw.PreferencesPage();
+                page.add(list.group);
+                stack.add_named(page, 'found');
+                stack.visible_child_name = 'found';
+            },
+            cancellable,
         });
     }
 }

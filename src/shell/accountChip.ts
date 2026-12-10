@@ -4,7 +4,7 @@ import St from 'gi://St';
 
 import {accentRgb} from '../core/accent.js';
 import {providerIconFile} from '../core/providerMetadata.js';
-import type {ProviderInstance, ProviderKind} from '../core/types.js';
+import type {PaceLevel, ProviderInstance, ProviderKind} from '../core/types.js';
 
 const MARK_DOT_SIZE = 6;
 
@@ -22,9 +22,18 @@ export function providerIcon(extensionPath: string, kind: ProviderKind, size: nu
     });
 }
 
-// A small dot in the account's colour.  It always sits next to the account
-// name or icon, so colour is never the only way to tell accounts apart.  The
-// colour is the user's own choice, so it is drawn rather than styled.
+export function attentionIcon(size: number): St.Icon {
+    return new St.Icon({icon_name: 'dialog-warning-symbolic', icon_size: size, y_align: Clutter.ActorAlign.CENTER});
+}
+
+export function paceGicon(extensionPath: string, state: PaceLevel): Gio.Icon {
+    return Gio.icon_new_for_string(`${extensionPath}/icons/pace/pace-${state}-symbolic.svg`);
+}
+
+export function paceIcon(extensionPath: string, state: PaceLevel, size: number): St.Icon {
+    return new St.Icon({gicon: paceGicon(extensionPath, state), icon_size: size, y_align: Clutter.ActorAlign.CENTER});
+}
+
 export function accentDot(instance: Pick<ProviderInstance, 'accent'>, size: number): St.DrawingArea {
     const area = new St.DrawingArea({width: size, height: size, y_align: Clutter.ActorAlign.CENTER});
     area.connectObject('repaint', () => {
@@ -39,8 +48,6 @@ export function accentDot(instance: Pick<ProviderInstance, 'accent'>, size: numb
 }
 
 export function providerMark(extensionPath: string, instance: ProviderInstance, size: number): St.Widget {
-    // Fixed positioning is intentional. BinLayout expands children by default,
-    // which distorted the accent dot and pulled the icon off centre.
     const mark = new St.Widget({
         width: size,
         height: size,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readdir, readFile} from 'node:fs/promises';
 
 const read = path => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -22,9 +22,9 @@ test('the popup is built from native shell menu items and theme styles', async (
         read('src/shell/providerCard.ts'),
     ]);
     assert.match(indicator, /new PopupMenu\.PopupSwitchMenuItem\(_\('Automatic Updates'\)/);
-    assert.match(indicator, /if \(Main\.sessionMode\.allowSettings\)\s*menu\.addAction\(_\('Preferences…'\)/);
+    assert.match(indicator, /if \(Main\.sessionMode\.allowSettings\)\s*menu\.addAction\(_\('Preferences...'\)/);
     assert.match(indicator, /new PopupMenu\.PopupSeparatorMenuItem\(\)/);
-    assert.match(indicator, /ngettext\('Refreshing %d Account…', 'Refreshing %d Accounts…', busy\)/);
+    assert.match(indicator, /ngettext\('Refreshing %d Account...', 'Refreshing %d Accounts...', busy\)/);
     assert.match(indicator, /this\._addRow\(groups\.map/);
     assert.doesNotMatch(indicator, /add_style_class_name\('default'\)/, 'only one level may use a strong selected style');
     assert.doesNotMatch(indicator, /tokengrill-boxpointer|set_clip_to_allocation|Safely|try \{/);
@@ -73,7 +73,7 @@ test('the chooser mirrors AdwToggleGroup with radio semantics, pseudo-class stat
 
 test('the account chooser groups providers and wraps their accounts', async () => {
     const source = await read('src/shell/indicator.ts');
-    assert.match(source, /accountGroups\(state\.providers, current\?\.id \?\? '', state\.snapshots\)/);
+    assert.match(source, /accountGroups\(accounts, current\?\.id \?\? '', state\.snapshots\)/);
     assert.match(source, /const SHORT_NAME_LENGTH = 9/);
     assert.match(source, /<= SHORT_NAME_LENGTH\) \? 3 : 2/);
     assert.match(source, /start \+= perRow/);
@@ -93,8 +93,10 @@ test('refresh progress uses the native shell spinner and UI uses centralized pac
     assert.doesNotMatch(dashboard, /rotation-angle-z/);
     assert.match(widgets, /Gio\.FileIcon\.new\(file\)/);
     assert.match(widgets, /providerIconFile\(kind\)/);
-    for (const kind of ['codex', 'claude', 'kiro', 'antigravity'])
-        assert.match(metadata, new RegExp(`iconFile: '${kind}-symbolic\\.svg'`));
+    assert.match(metadata, /return `\$\{kind\}-symbolic\.svg`;/);
+    const icons = await readdir(new URL('../../resources/icons/providers/', import.meta.url));
+    for (const kind of ['codex', 'claude', 'kiro', 'antigravity', 'copilot', 'opencode-go', 'deepseek', 'kimi', 'cursor'])
+        assert.ok(icons.includes(`${kind}-symbolic.svg`), kind);
     assert.match(chip, /Gio\.icon_new_for_string\(`\$\{extensionPath\}\/icons\/providers\/\$\{providerIconFile\(kind\)\}`\)/);
 });
 
@@ -107,42 +109,17 @@ test('Kiro details are monthly-only and show precise credits', async () => {
     assert.match(model, /pooled or unlimited/);
 });
 
-test('Kiro discovery checks the user-wide data store once and disables history', async () => {
-    const [discovery, account] = await Promise.all([read('src/prefs/discovery.ts'), read('src/prefs/accountPage.ts')]);
-    assert.match(discovery, /newProvider\('kiro', 'kiro-cli', defaultHome\('kiro'\)\)/);
+test('local history is offered only for the service app of an account', async () => {
+    const account = await read('src/prefs/accountPage.ts');
     assert.match(account, /if \(metadata\.localHistorySupported && provider\.app === metadata\.apps\[0\]\) \{/);
-    assert.doesNotMatch(discovery, /\.t3/);
 });
 
-test('provider HTTP requests are bounded and cannot follow redirects', async () => {
-    const source = await read('src/providers/base.ts');
-    assert.match(source, /Soup\.MessageFlags\.NO_REDIRECT/);
-    assert.match(source, /MAX_RESPONSE_BYTES = 1024 \* 1024/);
-    assert.match(source, /uri\.get_scheme\(\) !== 'https'/);
-    assert.match(source, /ALLOWED_HOSTS\.has\(host\)/);
-    assert.match(source, /\.\.\.KIRO_SERVICE_HOSTS/);
-    assert.doesNotMatch(source, /'User-Agent'/);
-    assert.match(source, /const status = message\.status_code;/, 'GJS throws for status codes missing from Soup.Status, such as 429');
-    assert.doesNotMatch(source, /get_status\(\)\s*;/);
-    assert.match(source, /export const USER_AGENT = 'TokenGrill \(\+https:\/\/github\.com\/sh02sahil\/token-grill; [^']*Antigravity[^']*\)'/);
-});
-
-test('persisted state uses private permissions and bounded regular files', async () => {
-    const source = await read('src/storage/atomicJson.ts');
-    assert.match(source, /Gio\.FileType\.REGULAR/);
-    assert.match(source, /MAX_STATE_BYTES = 4 \* 1024 \* 1024/);
-    assert.match(source, /info\.get_size\(\) > MAX_STATE_BYTES/);
-    assert.match(source, /Gio\.FileCreateFlags\.PRIVATE/);
-    assert.match(source, /set_attribute_uint32\('unix::mode', 0o600\)/);
-    assert.match(source, /set_attributes_async/);
-    assert.doesNotMatch(source, /GLib\.chmod|replace_contents\(/);
-});
-
-test('notification state is initialized only after the extension is enabled', async () => {
-    const source = await read('src/shell/notifications.ts');
-    assert.match(source, /export class NotificationStore/);
-    assert.match(source, /async initialize\(cancellable:[\s\S]*await readJson<.+>\(this\._writer\.path/);
-    assert.doesNotMatch(source, /readJsonSync|constructor\([^)]*\) \{[^}]*readJson/);
+// The service decides when an alert is due, so the Shell keeps no milestone state.
+test('notifications keep no alert state of their own', async () => {
+    const [source, policy] = await Promise.all([read('src/shell/notifications.ts'), read('src/core/notificationPolicy.ts')]);
+    assert.match(source, /export class Notifier/);
+    assert.doesNotMatch(source, /storage\/|SerialWriter|readJson|checkMilestone|lowBalance|flush\(/);
+    assert.doesNotMatch(policy, /checkMilestone|shouldNotify|nextCheckpoint|migrateNotificationState|parseTestNotificationRequest/);
 });
 
 test('notifications use per-account sources with symbolic icons and lifecycle cleanup', async () => {
@@ -154,17 +131,17 @@ test('notifications use per-account sources with symbolic icons and lifecycle cl
     assert.match(notification, /new MessageTray\.Source\(\{title, icon\}\)/);
     assert.match(notification, /existing\.title = title;/);
     assert.match(notification, /new MessageTray\.Notification/);
-    assert.match(notification, /providerGicon\(this\._extension\.path, instance\.kind\)/);
+    assert.match(notification, /providerGicon\(this\._extensionPath, instance\.kind\)/);
     assert.doesNotMatch(notification, /EmblemedIcon|BytesIcon|<svg|accentColor|catch\(\(\) => \{\}\)/);
-    assert.match(notification, /notifyTest\(instance:[\s\S]*testNotificationText/);
     assert.match(notification, /this\._sourceFor\(instance, text\.source\)/);
-    assert.doesNotMatch(notification, /— Token Grill/);
+    assert.doesNotMatch(notification, / - Token Grill/);
     assert.match(notification, /private readonly _sources = new Map<string, MessageTray\.Source>\(\)/);
-    assert.match(notification, /source\.connect\('destroy', \(\) => this\._sources\.delete\(instance\.id\)\)/);
+    assert.match(notification, /source\.connectObject\('destroy', \(\) => this\._sources\.delete\(instance\.id\), source\)/);
     assert.match(notification, /source\.destroy\(MessageTray\.NotificationDestroyedReason\.SOURCE_CLOSED\)/);
-    assert.match(runtime, /new NotificationStore\(extension\)/);
+    assert.match(runtime, /new Notifier\(extension\.path\)/);
+    assert.match(runtime, /alertText\(TRANSLATOR, alert, instance,/);
     assert.match(runtime, /get_string\('panel-percentage-mode'\) === 'used'/);
-    assert.match(runtime, /this\._notifications!\.destroy\(\)/);
+    assert.match(runtime, /this\._notifier!\.destroy\(\)/);
 });
 
 test('provider preferences use direct editing, confirmed deletion, and normalized reorder controls', async () => {
@@ -180,15 +157,15 @@ test('provider preferences use direct editing, confirmed deletion, and normalize
     assert.match(page, /icon_name: 'go-next-symbolic'/);
     assert.match(page, /setAccessibleLabel\(enabled, enabledLabel\)/);
     assert.doesNotMatch(page, /Gtk\.MenuButton|view-more-symbolic|_overflow\(/);
-    assert.match(page, /label: _\('Add Account…'\)/);
+    assert.match(page, /label: _\('Add Account...'\)/);
     assert.match(page, /new AddAccountDialog\(/);
-    assert.match(page, /reorderProviders\(providers, providers\.map/);
+    assert.match(page, /client => client\.reorderAccounts\(ordered\.map\(provider => provider\.id\)\)/);
     // The account page applies each change at once, so there is nothing to discard.
     assert.match(editor, /new Adw\.ButtonRow\(\{title: _\('Remove Account'\)/);
     assert.match(editor, /remove\.add_css_class\('destructive-action'\)/);
     assert.match(editor, /heading: _\('Remove Account\?'\)/);
     assert.match(editor, /if \(response !== 'remove'\)/);
-    assert.match(page, /this\._window\.push_subpage\(new AccountPage\(/);
+    assert.match(page, /this\._context\.window\.push_subpage\(new AccountPage\(this\._context, provider\)\)/);
     assert.match(general, /new Adw\.ToggleGroup/);
     assert.match(reorder, /new Gtk\.DragSource/);
     assert.match(reorder, /Gtk\.DropTarget\.new/);
@@ -199,47 +176,174 @@ test('provider preferences use direct editing, confirmed deletion, and normalize
 });
 
 test('local history shows real figures or its scan state, and nothing when unsupported', async () => {
-    const [model, metrics] = await Promise.all([read('src/core/popupModel.ts'), read('src/core/historyMetrics.ts')]);
+    const [model, types] = await Promise.all([read('src/core/popupModel.ts'), read('src/core/types.ts')]);
     assert.match(model, /at API prices/);
     assert.match(model, /case 'unsupported':\s*case 'off':\s*return null;/);
-    assert.match(metrics, /export type HistoryState = 'unsupported' \| 'off' \| 'waiting' \| 'updating' \| 'failed' \| 'ready'/);
-    assert.doesNotMatch(metrics, /TOKENS|USD|Waiting…/);
+    assert.match(types, /type HistoryState = 'unsupported' \| 'off' \| 'waiting' \| 'updating' \| 'failed' \| 'ready'/);
 });
 
-test('notification preferences write scoped test requests handled without milestone writes', async () => {
-    const [prefs, runtime, notifications, schema] = await Promise.all([
-        read('src/prefs/notificationsPage.ts'), read('src/runtime.ts'), read('src/shell/notifications.ts'), read('schemas/org.gnome.shell.extensions.tokengrill.gschema.xml'),
-    ]);
+test('the test notification is asked of the service', async () => {
+    const prefs = await read('src/prefs/notificationsPage.ts');
     assert.match(prefs, /title: _\('Send Test Notification'\)/);
-    assert.match(prefs, /notification-test-request/);
+    assert.match(prefs, /client => client\.sendTestAlert\(provider\.id\)/);
     assert.match(prefs, /provider\.enabled \? provider\.displayName/);
-    assert.match(runtime, /parseTestNotificationRequest/);
-    assert.match(runtime, /_notifications!\.notifyTest/);
-    const notifyTest = notifications.slice(notifications.indexOf('notifyTest('), notifications.indexOf('removeProvider('));
-    assert.doesNotMatch(notifyTest, /this\._state|_persist\(/);
-    assert.match(schema, /name="notification-test-request"/);
 });
 
-test('runtime storage and pricing initialization precede Shell UI and scheduling', async () => {
+async function sourceFiles(directory) {
+    const entries = await readdir(new URL(`../../${directory}`, import.meta.url), {withFileTypes: true, recursive: true});
+    return entries.filter(entry => entry.isFile() && entry.name.endsWith('.ts'))
+        .map(entry => `${entry.parentPath ?? entry.path}/${entry.name}`.replace(/^.*?\/src\//, 'src/'));
+}
+
+// Preferences ask the service: they read no sign-in, keyring, database or state file themselves.
+test('Preferences import nothing of the collectors, stores, keyring or databases', async () => {
+    const files = ['src/prefs.ts', ...await sourceFiles('src/prefs')];
+    assert.ok(files.length > 10);
+    for (const file of files) {
+        const source = await read(file);
+        assert.doesNotMatch(source, /from '[./]*\/(providers|storage)\//, file);
+        assert.doesNotMatch(source, /gi:\/\/(Secret|Gda)/, file);
+        assert.doesNotMatch(source, /provider-instances-json|PROVIDERS_KEY|readProviders|writeProviders|migrateProviderSettings/, file);
+        assert.doesNotMatch(source, /refresh-interval-seconds|notifications-enabled|notification-step-percent|diagnostics-journal/, file);
+        assert.doesNotMatch(source, /logError\(/, file);
+    }
+    for (const gone of ['discovery', 'sources', 'credentialStatus', 'providerValidation', 'keyStore'])
+        await assert.rejects(read(`src/prefs/${gone}.ts`), {code: 'ENOENT'}, gone);
+});
+
+test('no source writes the old test notification request', async () => {
+    for (const file of await sourceFiles('src'))
+        assert.doesNotMatch(await read(file), /notification-test-request/, file);
+});
+
+// One client per window: Goodbye tells the service that Preferences closed.
+test('each Preferences window has its own service client, released on close', async () => {
+    const [entry, context] = await Promise.all([read('src/prefs.ts'), read('src/prefs/context.ts')]);
+    // The window's one cancellable goes to the client (R-11) and is cancelled before the client goes.
+    assert.match(entry, /\(handlers, cancellable\) => new ServiceClient\('prefs', handlers, logger, cancellable\)/);
+    assert.match(context, /this\.client = createClient\(this, this\.cancellable\);/);
+    const close = entry.slice(entry.indexOf("window.connect('close-request'"));
+    assert.match(close, /^window\.connect\('close-request', \(\) => \{\s*(\/\/[^\n]*\s*)*context\.destroy\(\);\s*context\.client\.destroy\(\);/);
+    assert.match(entry, /context\.client\.connect\(\)/);
+    // The banner stands in for the pages until the service answers.
+    assert.match(entry, /new ServicePage\(\(\) => context\.client\.retry\(\)\)/);
+    assert.match(entry, /status === 'connected'/);
+    assert.match(context, /if \(this\.client\.status !== 'connected' \|\| cancellable\.is_cancelled\(\)\)\s*return;/);
+    assert.match(context, /if \(this\._stopped\(cancellable\)\)\s*return;/);
+    assert.match(context, /this\.cancellable\.cancel\(\);/);
+});
+
+// Adw.PreferencesWindow does not pick another page when its visible page is removed, so the
+// window kept its view switcher over an empty body after the service connected.
+test('Preferences show a page again after the pages and the service page change places', async () => {
+    const entry = await read('src/prefs.ts');
+    const swaps = [...entry.matchAll(/window\.remove\([^;]*;([^]*?)(?=return;|\n {8}\}\);)/g)];
+    assert.equal(swaps.length, 2, 'one swap when the service connects, one when it goes away');
+    for (const [, after] of swaps)
+        assert.match(after, /window\.set_visible_page\(/);
+});
+
+test('Preferences read and write the moved settings through the service', async () => {
+    const [general, notifications, widgets, accounts] = await Promise.all([
+        read('src/prefs/generalPage.ts'), read('src/prefs/notificationsPage.ts'), read('src/prefs/widgets.ts'), read('src/prefs/accountsPage.ts'),
+    ]);
+    assert.match(general, /bindServiceNumber\(context, 'refreshIntervalSeconds', interval\)/);
+    assert.match(notifications, /bindServiceNumber\(context, 'alertStepPercent', step\)/);
+    assert.match(notifications, /bindServiceSwitch\(context, 'alertsEnabled', enabled\)/);
+    assert.match(widgets, /client => client\.setSettings\(patch\)/);
+    // The look stays in GSettings.
+    for (const key of ['panel-display-style', 'panel-percentage-mode', 'panel-position', 'popup-account-picker'])
+        assert.match(general, new RegExp(`key: '${key}'`));
+    assert.match(accounts, /credentialLabel\(TRANSLATOR, state\)/);
+    assert.match(accounts, /client => client\.credentialState\(provider\.id\)/);
+});
+
+test('the renewal switch belongs to each account, in its page and in the popup', async () => {
+    const [general, account, card, runtime] = await Promise.all([
+        read('src/prefs/generalPage.ts'), read('src/prefs/accountPage.ts'), read('src/shell/providerCard.ts'), read('src/runtime.ts'),
+    ]);
+    assert.doesNotMatch(general, /Renewal|Renew/);
+    // Shown only for accounts whose CLI the service can start, and off unless the user turns it on.
+    assert.match(account, /if \(canRenewSignIn\(provider\)\) \{/);
+    assert.match(account, /this\._apply\(\{renewSignIn: renew\.active\}\)/);
+    // The page follows a change made in the popup without sending it back.
+    assert.match(account, /this\._renew\.active = stored\.renewSignIn;/);
+    assert.match(account, /if \(renew\.active !== this\._provider\.renewSignIn\)/);
+    assert.match(card, /this\._renew\.visible = canRenewSignIn\(instance\);/);
+    assert.match(card, /this\._renew\.setToggleState\(instance\.renewSignIn\);/);
+    assert.match(card, /this\._actions\.setRenewSignIn\(instance\.id, state\)/);
+    assert.match(runtime, /client\.updateAccount\(\{id: providerId, renewSignIn: on\}\)/);
+});
+
+test('a key that the keyring did not save shows the 0.4.1 alert', async () => {
+    const [add, account, widgets] = await Promise.all([
+        read('src/prefs/addAccountDialog.ts'), read('src/prefs/accountPage.ts'), read('src/prefs/widgets.ts'),
+    ]);
+    // One call: the service stores the key before it adds the account, so nothing is left half done.
+    assert.match(add, /client => client\.addAccounts\(\[\{\.\.\.KEY_DRAFT, apiKey: key\}\]\)/);
+    assert.doesNotMatch(add, /saveApiKey|removeAccount/);
+    assert.match(account, /client => client\.saveApiKey\(this\._provider\.id, key\)/);
+    assert.match(widgets, /heading: _\('Could Not Save the Key'\), body: _\('The system keyring did not save the key\.'\)/);
+    assert.match(account, /client\.removeAccount\(this\._provider\.id, this\._provider\.app === 'keyring'\)/);
+});
+
+// The collectors, stores and scheduler live in the service; the Shell only shows what it sends.
+test('the runtime drives the popup from the service client', async () => {
     const [entry, source] = await Promise.all([read('src/extension.ts'), read('src/runtime.ts')]);
-    const initialize = source.indexOf('await Promise.all([');
-    const indicator = source.indexOf('this._indicator = new TokenGrillIndicator');
-    const scheduler = source.indexOf('scheduler.start()');
-    assert.ok(initialize >= 0 && initialize < indicator && indicator < scheduler);
-    assert.match(source, /if \(cancellable\.is_cancelled\(\)\)\s*return;/);
-    assert.match(source, /Main\.panel\.addToStatusArea\(this\._extension\.uuid/);
-    assert.match(source, /new Soup\.Session\(\{timeout: 30, user_agent: USER_AGENT\}\)/);
+    assert.doesNotMatch(source, /from '\.\/(providers|storage)\//);
+    assert.doesNotMatch(source, /gi:\/\/Soup|Scheduler|createCollectors|SerialWriter/);
+    assert.match(source, /new ServiceClient\('shell', \{/);
+    assert.match(source, /this\._client!\.connect\(\)/);
+    assert.match(source, /if \(status === 'connected'\)[\s\S]*this\._migrate\(\)/);
+    assert.match(source, /migrateOnce\(this\._settings!, this\._client!, cancellable\)/);
+    assert.match(source, /Main\.panel\.addToStatusArea\(this\._extension\.uuid, this\._indicator, 1, side\)/);
     assert.match(entry, /this\._runtime = new Runtime\(this\);\s*this\._runtime\.start\(\);/);
-    assert.match(entry, /this\._runtime\?\.stop\(\);\s*this\._runtime = null;/);
+    assert.match(entry, /this\._runtime!\.stop\(\);\s*this\._runtime = null;/);
     assert.doesNotMatch(source + entry, /sessionMode\.connect|setLocked|pause-when-session-locked/);
+    assert.doesNotMatch(source, /notification-test-request|refresh-interval-seconds|notifications-enabled/);
 });
 
-test('collectors are runtime-owned and dropped with the runtime', async () => {
-    const [registry, runtime] = await Promise.all([read('src/providers/registry.ts'), read('src/runtime.ts')]);
-    assert.doesNotMatch(registry, /^const collectors/m);
-    assert.match(registry, /export function createCollectors\(\)[\s\S]*new CodexCollector\(\)/);
-    assert.match(runtime, /_collectors: Record<ProviderKind, ProviderCollector> \| null = createCollectors\(\)/);
-    assert.match(runtime, /this\._collectors = null/);
+test('popup actions go to the service and their replies are dropped after disable', async () => {
+    const source = await read('src/runtime.ts');
+    assert.match(source, /client => client\.refreshAll\(\)/);
+    assert.match(source, /client => client\.refresh\(providerId\)/);
+    assert.match(source, /client => client\.toggleLimit\(providerId, key\)/);
+    assert.match(source, /client => client\.setAutomatic\(providerId, on\)/);
+    assert.match(source, /client => client\.setPaused\(paused\)/);
+    const request = source.slice(source.indexOf('private _request('));
+    // A switch the user moved while the service is away goes back to what it last sent.
+    assert.match(request, /if \(client\.status !== 'connected'\) \{\s*this\._render\(\);\s*return;\s*\}/);
+    assert.match(request, /if \(cancellable\.is_cancelled\(\)\)\s*return;/);
+});
+
+// Without the service the popup shows how to install, update or restart it instead of the accounts.
+test('the popup shows the service card while the service is not connected', async () => {
+    const [runtime, indicator, card] = await Promise.all([
+        read('src/runtime.ts'), read('src/shell/indicator.ts'), read('src/shell/serviceCard.ts'),
+    ]);
+    assert.doesNotMatch(runtime, /withCodeErrorText/);
+    assert.match(runtime, /service: this\._client!\.status,/);
+    assert.match(runtime, /checkService\(\): void \{\s*this\._client!\.retry\(\);/);
+    assert.match(indicator, /new ServiceCard\(\(\) => controller\.checkService\(\)\)/);
+    assert.match(indicator, /serviceCard\.update\(state\.service\)/);
+    assert.match(indicator, /serviceCard\.failure === 'not-responding'/);
+    assert.match(indicator, /detail\.setDimmed\(/);
+    assert.match(card, /class ServiceCard extends StaticMenuItem/);
+    assert.match(card, /GTypeName: 'TokenGrillServiceCard'/);
+    assert.match(card, /this\._box\.destroy_all_children\(\)/);
+    assert.match(card, /can_focus: true/);
+});
+
+// The service opens the CLI login in a terminal; the extension asks it over D-Bus and starts no process.
+test('no extension module starts a process', async () => {
+    const files = (await readdir(new URL('../../src', import.meta.url), {recursive: true})).filter(file => file.endsWith('.ts'));
+    assert.ok(files.length > 20);
+    for (const file of files) {
+        const source = await read(`src/${file}`);
+        assert.doesNotMatch(source, /Subprocess|spawn|create_from_commandline|launch\(|launch_uris|launch_default|AppInfo|activate_full/, file);
+    }
+    const runtime = await read('src/runtime.ts');
+    assert.match(runtime, /client\.openSignIn\(providerId\)/);
 });
 
 test('UI signals are disconnected and owned actors are released', async () => {
@@ -261,31 +365,16 @@ test('UI signals are disconnected and owned actors are released', async () => {
 
 test('runtime releases all lifecycle-owned references during stop', async () => {
     const source = await read('src/runtime.ts');
-    for (const name of ['scheduler', 'session', 'collectors', 'aggregates', 'checkpoints', 'balances', 'notifications', 'diagnostics', 'settings', 'cancellable', 'indicator'])
-        assert.match(source, new RegExp(`this\\._${name} = null`));
-    assert.match(source, /this\._settingsChangedId = null/);
-    assert.match(source, /this\._session!\.abort\(\)/);
-    const finalFlush = source.match(/Promise\.all\(\[([^\]]+)\]\)\s*\.catch\(error => logger\.warn\(error\)\)/)?.[1] ?? '';
-    for (const store of ['aggregates', 'checkpoints', 'balances', 'notifications', 'diagnostics'])
-        assert.ok(finalFlush.includes(`this._${store}!.flush()`), `${store} is flushed on stop`);
-});
-
-test('store writes are serialized and cancellation bypasses provider failures', async () => {
-    const [atomic, aggregate, checkpoint, notification, base, runtime] = await Promise.all([
-        read('src/storage/atomicJson.ts'),
-        read('src/storage/aggregateStore.ts'),
-        read('src/storage/checkpointStore.ts'),
-        read('src/shell/notifications.ts'),
-        read('src/providers/base.ts'),
-        read('src/runtime.ts'),
-    ]);
-    assert.match(atomic, /this\._pending = this\._pending\.then\(write, write\)/);
-    assert.match(atomic, /this\._dirty = true;\s*throw error;/);
-    for (const source of [aggregate, checkpoint, notification])
-        assert.match(source, /new SerialWriter\(/);
-    assert.match(base, /if \(!\(error instanceof CollectorError\)\)\s*throw error/);
-    assert.match(runtime, /catch \(error\) \{\s*if \(cancellable\.is_cancelled\(\)\)\s*return;/);
-    assert.doesNotMatch(aggregate + checkpoint + notification, /\.catch\(\(\) => \{\}\)/);
+    const stop = source.slice(source.indexOf('    stop(): void {'), source.indexOf('\n    }\n', source.indexOf('    stop(): void {')));
+    for (const name of ['client', 'notifier', 'settings', 'cancellable', 'indicator', 'settingsChangedId'])
+        assert.match(stop, new RegExp(`this\\._${name} = null`));
+    assert.match(stop, /this\._cancellable!\.cancel\(\);/);
+    // One cancellable per enable(): the runtime's own goes to the client and to every call (R-11).
+    assert.match(source, /\}, extension\.getLogger\(\), this\._cancellable!\);/);
+    assert.ok(stop.indexOf('this._cancellable!.cancel()') < stop.indexOf('this._client!.destroy()'));
+    // Goodbye tells the service that this Shell client left; the Shell bus connection never closes.
+    assert.match(stop, /this\._client!\.destroy\(\);\s*this\._client = null;/);
+    assert.match(stop, /this\._settings!\.disconnect\(this\._settingsChangedId!?\)/);
 });
 
 test('review artifacts exclude compiled schemas and use the pinned Shexli runner', async () => {
@@ -304,10 +393,11 @@ test('review artifacts exclude compiled schemas and use the pinned Shexli runner
 });
 
 test('account paths apply only when valid, and each error stays on its own field', async () => {
-    const source = await read('src/prefs/accountPage.ts');
-    assert.match(source, /validateProviderDraft\(draft, others, expandPath\)/);
+    const [source, add] = await Promise.all([read('src/prefs/accountPage.ts'), read('src/prefs/addAccountDialog.ts')]);
+    assert.match(source, /client => client\.validateAccount\(draft\)/);
     assert.match(source, /markField\(row, errors\[field\]\);\s*if \(errors\[field\]\)\s*return;/);
-    assert.match(source, /markField\(row, 'required'\)/);
+    assert.match(source, /markField\(row, errors\.displayName\)/);
+    assert.match(add, /markField\(row, errors\.accountHome\)/);
 });
 
 test('nested shell inherits user settings and rejects conflicting Token Grill installs', async () => {
@@ -320,27 +410,18 @@ test('nested shell inherits user settings and rejects conflicting Token Grill in
     assert.doesNotMatch(source, /gnome-extensions enable.*\|\| true/);
 });
 
-test('the diagnostics report is redacted again, saved privately, and closing the dialog is not an error', async () => {
-    const [page, store, runtime] = await Promise.all([read('src/prefs/dataPage.ts'), read('src/storage/diagnosticsStore.ts'), read('src/runtime.ts')]);
-    assert.match(page, /redact\(formatReport\(entries, header\), GLib\.get_home_dir\(\)\)/);
+test('the diagnostics report comes from the service, is saved privately, and closing the dialog is not an error', async () => {
+    const [page, widgets] = await Promise.all([read('src/prefs/dataPage.ts'), read('src/prefs/widgets.ts')]);
+    assert.match(page, /client => client\.diagnosticsReport\(\)/);
     assert.match(page, /Gio\.FileCreateFlags\.PRIVATE/);
-    assert.match(page, /Gtk\.DialogError\.DISMISSED/);
-    assert.match(store, /detail: redact\(entry\.detail, this\._home\)/);
-    assert.match(runtime, /shell: Config\.PACKAGE_VERSION/);
+    assert.match(page, /if \(isDismissal\(error\)\)/);
+    assert.match(widgets, /Gtk\.DialogError\.DISMISSED/);
 });
 
-// A plain lookup unlocks a locked match, which would show a password prompt during a background refresh.
-test('keyring reads search without unlocking, and locked items count as unavailable', async () => {
-    const source = await read('src/providers/keyring.ts');
-    assert.match(source, /service\.search\(schema, attributes, Secret\.SearchFlags\.LOAD_SECRETS, lookup\)/);
-    const code = source.replace(/\/\/.*$/gm, '');
-    assert.doesNotMatch(code, /SearchFlags\.UNLOCK|password_lookup\(|\.unlock\(/);
-    assert.match(source, /items\.find\(item => !item\.get_locked\(\)\)/);
-});
 
-test('settings changes refresh only the accounts whose reading changed, and rings stop at three', async () => {
-    const [runtime, topBar] = await Promise.all([read('src/runtime.ts'), read('src/shell/topBar.ts')]);
-    assert.match(runtime, /provider\.enabled && needsRefresh\(before\.get\(provider\.id\), provider\)/);
+
+test('rings stop at three', async () => {
+    const topBar = await read('src/shell/topBar.ts');
     assert.match(topBar, /style === 'ring' && account\.limits\.length <= MAX_RINGS/);
 });
 
@@ -355,4 +436,69 @@ test('a low balance is announced, not only shown as an icon', async () => {
 test('a replaced popup mark is destroyed, not left for the garbage collector', async () => {
     const source = await read('src/shell/providerCard.ts');
     assert.match(source, /this\._markBin\.get_child\(\)\?\.destroy\(\);\s*this\._markBin\.set_child\(actor\);/);
+});
+
+// The keyring may show an unlock prompt, which can take longer than any fixed limit.
+test('calls that store a key wait for the keyring without a time limit', async () => {
+    const source = await read('src/client.ts');
+    assert.match(source, /const NO_TIMEOUT = GLib\.MAXINT32;/);
+    assert.match(source, /this\._invoke\('SaveApiKey', [^;]*, NO_TIMEOUT\)/);
+    assert.match(source, /accounts\.some\(account => account\.apiKey !== undefined\)/);
+    assert.match(source, /this\._json\('AddAccounts', accounts, pasted \? NO_TIMEOUT : CALL_TIMEOUT_MS\)/);
+    assert.match(source, /proxy\.call\(method, parameters, Gio\.DBusCallFlags\.NONE, timeout, this\._cancellable\)/);
+});
+
+// Preferences opened before the Shell imported the 0.4 accounts must not show an empty list for good.
+test('Preferences import the 0.4 accounts when the service connects', async () => {
+    const entry = await read('src/prefs.ts');
+    const connected = entry.slice(entry.indexOf('if (connected) {'));
+    assert.match(connected, /^if \(connected\) \{[^}]*context\.request\(client => importOnce\(settings, client\)\);/);
+    // A 0.4 Shell that still runs deletes the stored data of every account that leaves the key.
+    assert.doesNotMatch(entry, /migrateOnce|set_string/);
+});
+
+test('adding waits for the service with its button off and shows a refusal', async () => {
+    const [add, discover, widgets, accounts] = await Promise.all([
+        read('src/prefs/addAccountDialog.ts'), read('src/prefs/discoverDialog.ts'), read('src/prefs/widgets.ts'), read('src/prefs/accountsPage.ts'),
+    ]);
+    assert.match(widgets, /busy\.sensitive = false;\s*context\.request\(client => client\.addAccounts\(drafts\)/);
+    assert.match(widgets, /presentAddError\(dialog, errors\)/);
+    assert.match(add, /addAccounts\(this, this\._context, list\.selected\(\), add, this\._cancellable\)/);
+    assert.match(discover, /addAccounts\(this, context, list\.selected\(\), done, cancellable\)/);
+    for (const source of [add, discover, widgets])
+        assert.doesNotMatch(source, /logger\.warn/);
+    assert.match(widgets, /ngettext\('Could Not Add the Account', 'Could Not Add the Accounts', count\)/);
+    // A fixed path changes the rows, so the credential status is checked again.
+    const shown = accounts.slice(accounts.indexOf('function shownKey'), accounts.indexOf('export class AccountsPage'));
+    for (const field of ['id', 'kind', 'app', 'displayName', 'enabled', 'topBar', 'accountHome', 'authFileOverride', 'sessionsDirectoryOverride'])
+        assert.match(shown, new RegExp(`provider\\.${field}\\b`), field);
+});
+
+// A pasted key is the only way to add a key-only account, so a refused search must not hide it.
+test('the DeepSeek page offers the paste group whether or not the key search works', async () => {
+    const source = await read('src/prefs/addAccountDialog.ts');
+    const page = source.slice(source.indexOf('private _deepSeekPage('), source.indexOf('private _pasteGroup('));
+    assert.match(page, /page\.add\(this\._pasteGroup\(\)\);\s*\}, \(\) => page\.add\(this\._pasteGroup\(\)\)\);/);
+    assert.match(source, /this\._context\.request\(work, \{done, failed, cancellable: this\._cancellable\}\)/);
+});
+
+test('preferences rows that show service or user text do not read it as Pango markup', async () => {
+    const dir = new URL('../../src/prefs/', import.meta.url);
+    for (const name of await readdir(dir)) {
+        const source = await readFile(new URL(name, dir), 'utf8');
+        for (const match of source.matchAll(/new Adw\.ActionRow\(\{([\s\S]*?)\}\)/g)) {
+            const body = match[1];
+            const values = [...body.matchAll(/\b(?:title|subtitle)(?:: ([^,\n]+))?/g)].map(found => (found[1] ?? found[0]).trim());
+            const literal = values.every(value => value.startsWith('_('));
+            if (!literal)
+                assert.match(body, /use_markup: false/, `${name}: ${body.trim().slice(0, 80)}`);
+        }
+    }
+});
+
+test('the popup bounds the rows and the credit count that the service sends', async () => {
+    const card = await readFile(new URL('../../src/shell/providerCard.ts', import.meta.url), 'utf8');
+    assert.match(card, /Number\.isSafeInteger\(reported\)/);
+    assert.match(card, /\.slice\(0, MAX_LIMIT_ROWS\)/);
+    assert.match(card, /summary\.credits\.slice\(0, MAX_CREDIT_ROWS\)/);
 });

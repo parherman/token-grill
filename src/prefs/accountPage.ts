@@ -5,64 +5,47 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import {accentHex, normalizeAccent} from '../core/accent.js';
-import {readProviders} from '../core/config.js';
-import {isCancellation} from '../core/gio.js';
+import {accentHex} from '../core/accent.js';
+import {credentialLabel} from '../core/accountText.js';
 import {formatText} from '../core/i18n.js';
 import {displayPath, expandPath} from '../core/paths.js';
-import {providerMetadata} from '../core/providerMetadata.js';
+import {canRenewSignIn, providerMetadata} from '../core/providerMetadata.js';
 import {topBarSummary} from '../core/topBar.js';
-import {ACCENTS, type AccentColor, type AccountApp, type ProviderInstance} from '../core/types.js';
-import {credentialLabel, credentialState} from './credentialStatus.js';
-import {clearApiKey, presentKeyError, storeApiKey} from './keyStore.js';
-import {validateProviderDraft, type ProviderValidationCode} from './providerValidation.js';
+import {ACCENTS, type AccentColor, type AccountApp, type ProviderInstance, type ProviderKind} from '../core/types.js';
+import type {PrefsContext} from './context.js';
 import {TRANSLATOR} from './translator.js';
-import {accentName, setAccessibleLabel} from './widgets.js';
+import {accentName, markField, presentKeyError, setAccessibleLabel} from './widgets.js';
 
-const PROVIDERS_KEY = 'provider-instances-json';
+type PathField = 'accountHome' | 'authFileOverride' | 'sessionsDirectoryOverride';
 
-export interface AccountActions {
-    update: (provider: ProviderInstance) => void;
-    remove: (providerId: string) => void;
-}
-
-// App names are product names and stay as they are.
 const APP_NAMES: Record<AccountApp, string> = {
     'codex-cli': 'Codex CLI',
     'claude-code': 'Claude Code',
     'kiro-cli': 'Kiro CLI',
-    'antigravity': 'Antigravity',
-    'opencode': 'OpenCode',
+    antigravity: 'Antigravity',
+    opencode: 'OpenCode',
     'github-cli': 'GitHub CLI',
     'copilot-cli': 'Copilot CLI',
-    'keyring': 'GNOME Keyring',
+    keyring: 'GNOME Keyring',
     'claude-settings': 'Claude Code',
     'kimi-cli': 'Kimi CLI',
+    cursor: 'Cursor',
+    'cursor-agent': 'Cursor CLI',
 };
 
-// Apps whose sign-in is a file in the account home, so the home and file can be changed.
-const FILE_APPS: AccountApp[] = ['codex-cli', 'claude-code', 'kiro-cli', 'antigravity', 'github-cli', 'claude-settings', 'kimi-cli'];
+const FILE_APPS: AccountApp[] = ['codex-cli', 'claude-code', 'kiro-cli', 'antigravity', 'github-cli', 'claude-settings', 'kimi-cli', 'cursor', 'cursor-agent'];
 
-function validationMessage(code: ProviderValidationCode): string {
-    const messages: Record<ProviderValidationCode, string> = {
-        'required': _('This field is required'),
-        'not-absolute': _('Use an absolute path or one that starts with ~/'),
-        'duplicate-home': _('Another account already uses this home'),
-    };
-    return messages[code];
+function renewalSubtitle(kind: ProviderKind): string {
+    if (kind === 'claude')
+        return _('When the sign-in has expired, the service runs claude auth status so Claude Code renews it');
+    if (kind === 'codex')
+        return _('When the sign-in has expired, the service starts the Codex app server so Codex renews it');
+    if (kind === 'kiro')
+        return _('When the sign-in has expired, the service runs kiro-cli whoami so kiro-cli renews it');
+    return _('When the agy sign-in has expired, the service starts agy so it renews the sign-in');
 }
 
-function markField(row: Adw.EntryRow, code: ProviderValidationCode | undefined): void {
-    if (code) {
-        row.add_css_class('error');
-        row.tooltip_text = validationMessage(code);
-    } else {
-        row.remove_css_class('error');
-        row.tooltip_text = null;
-    }
-}
-
-function hexFromRgba(rgba: Gdk.RGBA): string {
+function hexFromRgba(rgba: Gdk.RGBA): `#${string}` {
     const channel = (value: number) => Math.round(value * 255).toString(16).padStart(2, '0');
     return `#${channel(rgba.red)}${channel(rgba.green)}${channel(rgba.blue)}`;
 }
@@ -73,27 +56,24 @@ function rgbaFromHex(hex: string): Gdk.RGBA {
     return rgba;
 }
 
-// One account: what users change often first, rare options folded away.
-// Changes apply at once, like GNOME Settings.
 export class AccountPage extends Adw.NavigationPage {
     static {
         GObject.registerClass({GTypeName: 'TokenGrillAccountPage'}, this);
     }
 
-    private readonly _settings: Gio.Settings;
-    private readonly _actions: AccountActions;
+    private readonly _context: PrefsContext;
     private readonly _cancellable = new Gio.Cancellable();
     private readonly _swatches = new Map<AccentColor, Gtk.ToggleButton>();
     private readonly _custom: Gtk.ColorDialogButton;
     private readonly _topBar: Adw.ActionRow;
+    private _renew: Adw.SwitchRow | null = null;
     private _provider: ProviderInstance;
-    private _changedId: number | null;
+    private _unwatch: (() => void) | null;
 
-    constructor(settings: Gio.Settings, provider: ProviderInstance, actions: AccountActions) {
+    constructor(context: PrefsContext, provider: ProviderInstance) {
         super({title: provider.displayName, tag: provider.id});
-        this._settings = settings;
+        this._context = context;
         this._provider = provider;
-        this._actions = actions;
         const metadata = providerMetadata(provider.kind);
 
         const page = new Adw.PreferencesPage();
@@ -116,10 +96,9 @@ export class AccountPage extends Adw.NavigationPage {
         setAccessibleLabel(this._custom, _('Custom Color'));
 
         main.add(this._signedInRow());
-        this._topBar = new Adw.ActionRow({title: _('Top Bar'), subtitle: this._topBarText()});
+        this._topBar = new Adw.ActionRow({title: _('Top Bar'), subtitle: this._topBarText(), use_markup: false});
         main.add(this._topBar);
 
-        // Kept near the top: the promise is that history is visible without scrolling.
         if (metadata.localHistorySupported && provider.app === metadata.apps[0]) {
             const history = new Adw.SwitchRow({
                 title: _('Local History'),
@@ -128,6 +107,28 @@ export class AccountPage extends Adw.NavigationPage {
             });
             history.connect('notify::active', () => this._apply({localHistoryEnabled: history.active}));
             main.add(history);
+        }
+        if (metadata.measure === 'limits') {
+            const pace = new Adw.SwitchRow({
+                title: _('Usage Pace'),
+                subtitle: _('Shows whether a limit is used faster or slower than its period passes, in the popup and next to the limits in the top bar'),
+                active: provider.showPace,
+            });
+            pace.connect('notify::active', () => this._apply({showPace: pace.active}));
+            main.add(pace);
+        }
+        if (canRenewSignIn(provider)) {
+            const renew = new Adw.SwitchRow({
+                title: _('Renew Expired Sign-In'),
+                subtitle: renewalSubtitle(provider.kind),
+                active: provider.renewSignIn,
+            });
+            renew.connect('notify::active', () => {
+                if (renew.active !== this._provider.renewSignIn)
+                    this._apply({renewSignIn: renew.active});
+            });
+            main.add(renew);
+            this._renew = renew;
         }
         page.add(main);
 
@@ -140,46 +141,57 @@ export class AccountPage extends Adw.NavigationPage {
         page.add(more);
         page.add(this._removal());
 
-        this._changedId = settings.connect(`changed::${PROVIDERS_KEY}`, () => this._onStoredChanged());
+        this._unwatch = context.watch('accounts', () => this._onStoredChanged());
         this.connect('hidden', () => this._release());
         this.connect('destroy', () => this._release());
     }
 
     private _release(): void {
         this._cancellable.cancel();
-        if (this._changedId !== null)
-            this._settings.disconnect(this._changedId);
-        this._changedId = null;
+        if (this._unwatch !== null)
+            this._unwatch();
+        this._unwatch = null;
     }
 
-    // The popup can change the top-bar choice while this page is open.
     private _onStoredChanged(): void {
-        const stored = readProviders(this._settings).find(item => item.id === this._provider.id);
+        const stored = this._context.accounts.find(item => item.id === this._provider.id);
         if (!stored)
             return;
         this._provider = stored;
         this._topBar.subtitle = this._topBarText();
+        if (this._renew)
+            this._renew.active = stored.renewSignIn;
     }
 
     private _topBarText(): string {
-        // Translators: the account's top-bar choice, then a hint.
-        return formatText(_('%s · Change this in the popup'), topBarSummary(TRANSLATOR, this._provider.topBar));
+        const summary = topBarSummary(TRANSLATOR, this._provider.topBar, this._context.windows(this._provider.id));
+        return formatText(_('%s - Change this in the popup'), summary);
     }
 
-    private _apply(change: Partial<ProviderInstance>): void {
+    private _apply(change: Partial<ProviderInstance>, row: Adw.EntryRow | null = null, field: PathField | 'displayName' | null = null): void {
         this._provider = {...this._provider, ...change};
-        this._actions.update(this._provider);
+        this._context.request(client => client.updateAccount({id: this._provider.id, ...change}), {
+            done: errors => {
+                if (row !== null && field !== null)
+                    markField(row, errors[field]);
+            },
+            cancellable: this._cancellable,
+        });
     }
 
     private _rename(row: Adw.EntryRow): void {
         const text = row.text.trim();
-        if (!text) {
-            markField(row, 'required');
-            return;
-        }
-        markField(row, undefined);
-        this.title = text;
-        this._apply({displayName: text});
+        const draft = {...this._provider, displayName: text};
+        this._context.request(client => client.validateAccount(draft), {
+            done: errors => {
+                markField(row, errors.displayName);
+                if (errors.displayName)
+                    return;
+                this.title = text;
+                this._apply({displayName: text}, row, 'displayName');
+            },
+            cancellable: this._cancellable,
+        });
     }
 
     private _buildSwatches(): Gtk.Box {
@@ -200,7 +212,7 @@ export class AccountPage extends Adw.NavigationPage {
         this._custom.connect('notify::rgba', () => {
             const hex = hexFromRgba(this._custom.rgba);
             if (hex !== accentHex(this._provider.accent))
-                this._chooseAccent(normalizeAccent(hex, providerMetadata(this._provider.kind).defaultAccent));
+                this._chooseAccent(hex);
         });
         box.append(this._custom);
         return box;
@@ -211,7 +223,6 @@ export class AccountPage extends Adw.NavigationPage {
             this._apply({accent});
         for (const [color, button] of this._swatches)
             button.active = color === accent;
-        // Stored first, so the custom button's handler sees this colour as current and ignores the echo.
         this._custom.rgba = rgbaFromHex(accentHex(accent));
     }
 
@@ -219,14 +230,15 @@ export class AccountPage extends Adw.NavigationPage {
         const provider = this._provider;
         const where = FILE_APPS.includes(provider.app) && provider.accountHome ? displayPath(provider.accountHome) : null;
         const app = APP_NAMES[provider.app];
-        // Translators: an app name, then where its sign-in is read.
-        const source = where ? formatText(_('%s · %s'), app, where) : app;
-        const row = new Adw.ActionRow({title: _('Signed In With'), subtitle: source});
-        credentialState(provider, this._cancellable).then(state => {
-            row.subtitle = formatText(_('%s · %s'), source, credentialLabel(state));
-        }).catch(error => {
-            if (!isCancellation(error))
-                logError(error, 'Token Grill');
+        const source = where ? formatText(_('%s - %s'), app, where) : app;
+        const row = new Adw.ActionRow({title: _('Signed In With'), subtitle: source, use_markup: false});
+        this._context.request(client => client.credentialState(provider.id), {
+            done: state => {
+                const label = credentialLabel(TRANSLATOR, state);
+                if (label !== null)
+                    row.subtitle = formatText(_('%s - %s'), source, label);
+            },
+            cancellable: this._cancellable,
         });
         return row;
     }
@@ -266,19 +278,20 @@ export class AccountPage extends Adw.NavigationPage {
         return more;
     }
 
-    // Paths apply when confirmed, and only when valid.
-    private _pathRow(title: string, value: string, field: 'accountHome' | 'authFileOverride' | 'sessionsDirectoryOverride'): Adw.EntryRow {
+    private _pathRow(title: string, value: string, field: PathField): Adw.EntryRow {
         const row = new Adw.EntryRow({title, text: value, show_apply_button: true});
         row.connect('apply', () => {
             const text = row.text.trim();
             const draft = {...this._provider, [field]: field === 'accountHome' ? text : text || null};
-            // Two apps can share a home, such as Claude Code and DeepSeek in ~/.claude.
-            const others = readProviders(this._settings).filter(item => item.accountHome && item.kind === this._provider.kind && item.app === this._provider.app);
-            const {errors} = validateProviderDraft(draft, others, expandPath);
-            markField(row, errors[field]);
-            if (errors[field])
-                return;
-            this._apply({[field]: text ? expandPath(text) : null});
+            this._context.request(client => client.validateAccount(draft), {
+                done: errors => {
+                    markField(row, errors[field]);
+                    if (errors[field])
+                        return;
+                    this._apply({[field]: text ? expandPath(text) : null}, row, field);
+                },
+                cancellable: this._cancellable,
+            });
         });
         return row;
     }
@@ -289,10 +302,12 @@ export class AccountPage extends Adw.NavigationPage {
             const key = row.text.trim();
             if (!key)
                 return;
-            storeApiKey(this._provider.id, key, this._cancellable).then(() => {
-                row.text = '';
-            }).catch(error => {
-                presentKeyError(error, this);
+            this._context.request(client => client.saveApiKey(this._provider.id, key), {
+                done: () => {
+                    row.text = '';
+                },
+                failed: () => presentKeyError(this),
+                cancellable: this._cancellable,
             });
         });
         return row;
@@ -301,7 +316,6 @@ export class AccountPage extends Adw.NavigationPage {
     private _removal(): Adw.PreferencesGroup {
         const group = new Adw.PreferencesGroup({description: _('Credentials, sessions and files of the app are never changed')});
         const remove = new Adw.ButtonRow({title: _('Remove Account'), start_icon_name: 'user-trash-symbolic'});
-        // The css_classes property would replace the classes the row sets on itself.
         remove.add_css_class('destructive-action');
         remove.connect('activated', () => this._confirmRemove());
         group.add(remove);
@@ -313,7 +327,7 @@ export class AccountPage extends Adw.NavigationPage {
             heading: _('Remove Account?'),
             body: this._provider.app === 'keyring'
                 ? _('This removes the account, its collected totals and its API key from the keyring.')
-                : _('This removes the account and its collected totals from Token Grill. The app’s sign-in is untouched.'),
+                : _("This removes the account and its collected totals from Token Grill. The app's sign-in is untouched."),
             close_response: 'cancel',
         });
         alert.add_response('cancel', _('Cancel'));
@@ -322,9 +336,10 @@ export class AccountPage extends Adw.NavigationPage {
         alert.connect('response', (_alert, response) => {
             if (response !== 'remove')
                 return;
-            if (this._provider.app === 'keyring')
-                clearApiKey(this._provider.id, null).catch(error => logError(error, 'Token Grill'));
-            this._actions.remove(this._provider.id);
+            this._context.request(client => client.removeAccount(this._provider.id, this._provider.app === 'keyring'), {
+                done: () => this._context.window.pop_subpage(),
+                cancellable: this._cancellable,
+            });
         });
         alert.present(this);
     }
