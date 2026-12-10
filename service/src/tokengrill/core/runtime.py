@@ -6,6 +6,7 @@ import random
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import Protocol
 
 import tokengrill
@@ -117,6 +118,8 @@ class Runtime:
         http: HttpClient,
         collectors: dict[ProviderKind, Collector],
         clock: Callable[[], int] = now_ms,
+        *,
+        monotonic_clock: Callable[[], float] = monotonic,
     ) -> None:
         self._config_store = config
         self._emitter = emitter
@@ -131,7 +134,9 @@ class Runtime:
         self._readings = ReadingStore()
         self._alerts = AlertStateStore()
         self._diagnostics = DiagnosticsStore(None, str(Path.home()), {"version": tokengrill.__version__, "shell": ""})
-        self._scheduler = Scheduler(self._collect, 300, clock=lambda: clock() / 1000, rng=random.Random())
+        self._scheduler = Scheduler(
+            self._collect, 300, clock=monotonic_clock, rng=random.Random(), wall_clock=lambda: clock() / 1000
+        )
         self._shell_connected = False
         self._paused = False
         self._snapshots: dict[str, ProviderSnapshot] = {}

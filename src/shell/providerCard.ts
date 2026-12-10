@@ -66,6 +66,7 @@ function dateTimeLabel(timestamp: number): string {
     // Shell formats future dates and times less than 24 hours old as a clock time.
     if (now.getTime() - timestamp < 86400000 && date.toDateString() !== now.toDateString()) {
         const day = date.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
+        // Translators: The first %s is the date and the second %s is the time.
         return formatText(_('%s, %s'), day, time);
     }
     return time;

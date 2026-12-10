@@ -16,8 +16,11 @@ def provider(provider_id: str, enabled: bool = True) -> ProviderInstance:
 class Harness:
     def __init__(self, interval: int = 300) -> None:
         self.now = 1000.0
+        self.wall_now = 1000.0
         self.calls: list[list[SchedulerJob]] = []
-        self.scheduler = Scheduler(self.callback, interval, clock=lambda: self.now, rng=random.Random(7))
+        self.scheduler = Scheduler(
+            self.callback, interval, clock=lambda: self.now, rng=random.Random(7), wall_clock=lambda: self.wall_now
+        )
 
     async def callback(self, jobs: list[SchedulerJob]) -> None:
         self.calls.append(jobs)
@@ -70,18 +73,33 @@ async def test_quota_resets_refresh_once_each_before_the_regular_interval() -> N
     assert h.scheduler.request(["a"])
     await h.scheduler._tick()
     h.scheduler.set_quota_resets("a", [1_020_000, 1_020_000, 1_050_000, 900_000, None], 1_000_000)
-    h.now = 1049
+    h.wall_now = 1049
     await h.scheduler._tick()
     assert len(h.calls) == 1
-    h.now = 1050
+    h.wall_now = 1050
     await h.scheduler._tick()
     assert h.calls[-1] == [{"provider": provider("a"), "manual": False}]
-    h.now = 1079
+    h.wall_now = 1079
     await h.scheduler._tick()
     assert len(h.calls) == 2
-    h.now = 1080
+    h.wall_now = 1080
     await h.scheduler._tick()
     assert len(h.calls) == 3
+
+
+async def test_wall_clock_rollback_does_not_delay_regular_polling() -> None:
+    h = Harness(300)
+    h.scheduler.set_providers([provider("a")])
+    assert h.scheduler.request(["a"])
+    await h.scheduler._tick()
+    h.scheduler.set_quota_resets("a", [1_020_000], 1_000_000)
+    h.wall_now -= 3600
+    h.now += 299
+    await h.scheduler._tick()
+    assert len(h.calls) == 1
+    h.now += 1
+    await h.scheduler._tick()
+    assert h.calls[1] == [{"provider": provider("a"), "manual": False}]
 
 
 async def test_new_quota_reading_replaces_deadlines_and_removal_clears_them() -> None:
@@ -89,12 +107,12 @@ async def test_new_quota_reading_replaces_deadlines_and_removal_clears_them() ->
     h.scheduler.set_providers([provider("a")])
     h.scheduler.set_quota_resets("a", [1_020_000], 1_000_000)
     h.scheduler.set_quota_resets("a", [1_030_000], 1_000_000)
-    h.now = 1050
+    h.wall_now = 1050
     await h.scheduler._tick()
     assert h.calls == []
     h.scheduler.set_providers([])
     h.scheduler.set_providers([provider("a")])
-    h.now = 1060
+    h.wall_now = 1060
     await h.scheduler._tick()
     assert h.calls == []
 

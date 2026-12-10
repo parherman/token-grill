@@ -102,7 +102,7 @@ export function windowCaption(
     const parts = durationUntil(window.resetAt ?? null, now);
     let reset: string;
     if (!parts) {
-        reset = window.startsWithNextMessage ? _('Starts with your next message') : _('Reset time unknown');
+        reset = _('Reset time unknown');
     } else {
         const date = dateTime(parts.timestamp);
         if (parts.expired)
@@ -120,11 +120,11 @@ export function creditExpiryText(tr: Translator, credit: LimitResetCredit, dateT
     const title = credit.title || _('Usage-limit reset');
     const parts = durationUntil(credit.expiresAt, now);
     if (!parts)
-        return formatText(_('%s - Expiry unavailable'), title);
+        return formatText(_('%s - expiry unavailable'), title);
     const date = dateTime(parts.timestamp);
     if (parts.expired)
-        return formatText(_('%s - Expired (%s)'), title, date);
-    return formatText(_('%s - Expires in %s (%s)'), title, formatDuration(tr, parts, true), date);
+        return formatText(_('%s - expired (%s)'), title, date);
+    return formatText(_('%s - expires in %s (%s)'), title, formatDuration(tr, parts, true), date);
 }
 
 function updatedText(tr: Translator, clockText: string, fetchedAt: number, now: number): string {

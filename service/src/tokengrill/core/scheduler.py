@@ -30,12 +30,15 @@ class Scheduler:
         self,
         callback: Callable[[list[SchedulerJob]], Awaitable[None]],
         interval_seconds: int,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
         rng: random.Random | None = None,
+        *,
+        wall_clock: Callable[[], float] = time.time,
     ) -> None:
         self._callback = callback
         self._interval = interval_seconds
         self._clock = clock
+        self._wall_clock = wall_clock
         self._rng = rng or random.Random()
         self._task: asyncio.Task[None] | None = None
         self._wake: asyncio.Event | None = None
@@ -120,15 +123,15 @@ class Scheduler:
         # Jobs queued while the callback runs are picked up by the next pass.
         while not (self._running or self._paused):
             now = self._clock()
+            wall_now_ms = self._wall_clock() * 1000
             jobs: list[SchedulerJob] = []
             for provider in self._providers:
                 if not provider["enabled"]:
                     continue
                 provider_id = provider["id"]
                 resets = self._quota_resets.get(provider_id)
-                now_ms = now * 1000
-                if resets and resets[0] <= now_ms:
-                    upcoming = [due for due in resets if due > now_ms]
+                if resets and resets[0] <= wall_now_ms:
+                    upcoming = [due for due in resets if due > wall_now_ms]
                     if upcoming:
                         self._quota_resets[provider_id] = upcoming
                     else:

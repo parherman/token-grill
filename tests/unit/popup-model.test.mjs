@@ -83,28 +83,24 @@ test('past reset captions give sign-in guidance only after an authentication fai
     assert.equal(windowCaption(tr, window, dateTime, now, {...snapshot, quotaFetchedAt: now - 30000}, failed), 'Reset at 09:59 - sign in again to update');
 });
 
-test('only windows identified as waiting for the first message show the next-message caption', () => {
-    assert.equal(windowCaption(tr, {resetAt: null, startsWithNextMessage: true}, () => ''), 'Starts with your next message');
-    assert.equal(windowCaption(tr, {resetAt: null, percent: 0}, () => ''), 'Reset time unknown');
-});
-
 test('window captions leave missing reset dates unavailable without formatting them', () => {
     const dateTime = () => {
         throw new Error('Unavailable timestamp was formatted');
     };
     for (const resetAt of [null, undefined, NaN, Infinity, 1e20])
-        assert.equal(windowCaption(tr, {resetAt}, dateTime), 'Reset time unknown');
+        assert.equal(windowCaption(tr, {resetAt, percent: 0}, dateTime), 'Reset time unknown');
 });
 
 test('reset credit expiry uses countdown followed by the date/time', () => {
     const now = Date.UTC(2026, 9, 13, 10, 0);
     const dateTime = timestamp => new Date(timestamp).toISOString();
     const credit = {title: 'Weekly reset', expiresAt: now + (18 * 24 + 13) * 3600000};
-    assert.equal(creditExpiryText(tr, credit, dateTime, now), 'Weekly reset - Expires in 18d 13h (2026-10-31T23:00:00.000Z)');
-    assert.equal(creditExpiryText(tr, {...credit, title: null, expiresAt: now + 30000}, dateTime, now), 'Usage-limit reset - Expires in less than 1m (2026-10-13T10:00:30.000Z)');
-    assert.equal(creditExpiryText(tr, {...credit, expiresAt: now - 1000}, dateTime, now), 'Weekly reset - Expired (2026-10-13T09:59:59.000Z)');
-    assert.equal(creditExpiryText(tr, {...credit, expiresAt: null}, dateTime, now), 'Weekly reset - Expiry unavailable');
-    assert.equal(creditExpiryText(tr, {...credit, expiresAt: 1e20}, dateTime, now), 'Weekly reset - Expiry unavailable');
+    assert.equal(creditExpiryText(tr, credit, dateTime, now), 'Weekly reset - expires in 18d 13h (2026-10-31T23:00:00.000Z)');
+    assert.equal(creditExpiryText(tr, {...credit, title: null, expiresAt: now + 30000}, dateTime, now),
+        'Usage-limit reset - expires in less than 1m (2026-10-13T10:00:30.000Z)');
+    assert.equal(creditExpiryText(tr, {...credit, expiresAt: now - 1000}, dateTime, now), 'Weekly reset - expired (2026-10-13T09:59:59.000Z)');
+    assert.equal(creditExpiryText(tr, {...credit, expiresAt: null}, dateTime, now), 'Weekly reset - expiry unavailable');
+    assert.equal(creditExpiryText(tr, {...credit, expiresAt: 1e20}, dateTime, now), 'Weekly reset - expiry unavailable');
 });
 
 test('refresh status reads as a sentence and reflects each refresh phase', () => {

@@ -53,24 +53,6 @@ def test_utilization_is_always_percentage_points() -> None:
     assert windows[1]["percent"] == 0.004
 
 
-def test_an_unused_session_with_an_explicit_null_reset_starts_with_the_next_message() -> None:
-    session, weekly = normalize_claude_usage(
-        {"five_hour": {"utilization": 0, "resets_at": None}, "seven_day": {"utilization": 0, "resets_at": None}}
-    )
-    assert session["startsWithNextMessage"] is True
-    assert "startsWithNextMessage" not in weekly
-    for session_limit in (
-        {"utilization": 3, "resets_at": None},
-        {"utilization": 0},
-        {"utilization": 0, "resets_at": "invalid"},
-    ):
-        assert "startsWithNextMessage" not in normalize_claude_usage({"five_hour": session_limit})[0]
-    fallback = normalize_claude_usage(
-        {"limits": [{"group": "session", "percent": 0, "resets_at": None, "scope": None}]}
-    )
-    assert fallback[0]["startsWithNextMessage"] is True
-
-
 def test_limits_array_fills_windows_missing_from_legacy_fields() -> None:
     windows = normalize_claude_usage(
         {

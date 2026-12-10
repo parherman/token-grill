@@ -180,7 +180,7 @@ async def build(
     events = Events()
     fake = FakeCollector(clock)
     collectors: dict[ProviderKind, Collector] = {"codex": fake}
-    runtime = Runtime(store, events, HttpClient(), collectors, clock)
+    runtime = Runtime(store, events, HttpClient(), collectors, clock, monotonic_clock=lambda: clock() / 1000)
     return Rig(runtime, events, clock, fake, tmp_path)
 
 
